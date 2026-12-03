@@ -17,13 +17,36 @@ const unprocessed = randomUUID();
 const deleted = randomUUID();
 const noManifest = randomUUID();
 const foreignKey = randomUUID();
+const longMeeting = randomUUID();
 
-/** Seals `value` as the Mac would and stores it as the meeting's first `kind` blob. */
-async function putJson(meetingId: string, kind: string, value: unknown, key = owner.libraryKey) {
+/** A transcript big enough that compression matters, as a long meeting's would be. */
+const longTranscript = {
+  meetingID: longMeeting,
+  speakers: [{ id: 'S1', name: 'Ada' }],
+  utterances: Array.from({ length: 2000 }, (_, i) => ({
+    speaker: 'S1',
+    start: i,
+    text: 'and so on',
+  })),
+};
+
+/**
+ * Seals `value` as the Mac would and stores it as the meeting's first `kind`
+ * blob; `compressed` seals it as version 2.
+ */
+async function putJson(
+  meetingId: string,
+  kind: string,
+  value: unknown,
+  key = owner.libraryKey,
+  compressed = false
+) {
   const bytes = seal(
     key,
     Buffer.from(JSON.stringify(value)),
-    blobAad(owner.libraryId, meetingId, kind, 1)
+    blobAad(owner.libraryId, meetingId, kind, 1),
+    undefined,
+    { compressed }
   );
   const res = await client.putMeetingBlob({
     token: owner.deviceToken,
@@ -47,6 +70,8 @@ beforeAll(async () => {
   await putJson(unprocessed, 'manifest', { meetingID: unprocessed, title: 'Still recording' });
   await putJson(deleted, 'manifest', { meetingID: deleted, title: 'Gone' });
   expect((await client.deleteMeeting(owner.deviceToken, deleted)).status).toBe(204);
+  await putJson(longMeeting, 'manifest', { meetingID: longMeeting, title: 'Long meeting' });
+  await putJson(longMeeting, 'transcript', longTranscript, owner.libraryKey, true);
   await putJson(noManifest, 'transcript', { meetingID: noManifest, speakers: [], utterances: [] });
   // Sealed under some other key: stored fine (the vault cannot tell), unreadable here.
   await putJson(foreignKey, 'manifest', { meetingID: foreignKey, title: 'Other' }, randomBytes(32));
@@ -81,7 +106,9 @@ afterAll(async () => {
 
 describe('LibraryReader', () => {
   it('lists live meetings that have a manifest, sorted, whether or not the manifest opens', async () => {
-    expect(await reader.listMeetingIds()).toEqual([processed, unprocessed, foreignKey].sort());
+    expect(await reader.listMeetingIds()).toEqual(
+      [processed, unprocessed, foreignKey, longMeeting].sort()
+    );
   });
 
   it('opens and parses each artifact under the AAD the Mac sealed it with', async () => {
@@ -98,6 +125,14 @@ describe('LibraryReader', () => {
     expect(await reader.tagList()).toEqual({
       tags: [{ id: 't', name: 'Work', tier: 'context', description: '' }],
     });
+  });
+
+  it('reads a compressed (version 2) transcript like a version 1 one', async () => {
+    expect(await reader.manifest(longMeeting)).toEqual({
+      meetingID: longMeeting,
+      title: 'Long meeting',
+    });
+    expect(await reader.transcript(longMeeting)).toEqual(longTranscript);
   });
 
   it('answers null for an artifact that is not there', async () => {
