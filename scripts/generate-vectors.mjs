@@ -8,13 +8,16 @@
 // would only prove the library agrees with itself. The server tests and
 // generate-vectors.test.mjs check the two implementations against each other.
 //
-// Output is deterministic (all inputs fixed). Usage:
+// Output is deterministic (all inputs fixed), except that the blobV2* entries
+// are checked by opening them, not by bytes: DEFLATE output is not canonical,
+// and the Mac adds its own blobV2Mac, which --write keeps. Usage:
 //   node scripts/generate-vectors.mjs          print to stdout
 //   node scripts/generate-vectors.mjs --write  write test/vectors/scribe-crypto-v1.json
 
-import { createCipheriv, hkdfSync, pbkdf2Sync } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { createCipheriv, createDecipheriv, hkdfSync, pbkdf2Sync } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
 const ITERATIONS = 650_000;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -43,12 +46,15 @@ function derive(secret, secretKey, salt) {
   return { kPw, kSk, auk, kek, authKey };
 }
 
-// SCRB | 0x01 | nonce(12) | AES-256-GCM ciphertext | tag(16); AAD is UTF-8.
-function seal(key, plaintext, aad, nonce) {
+// SCRB | version | nonce(12) | AES-256-GCM ciphertext | tag(16); AAD is UTF-8.
+// Version 1 seals the plaintext; version 2 seals raw DEFLATE (RFC 1951) of it.
+function seal(key, plaintext, aad, nonce, version = 1) {
+  const payload = version === 2 ? deflateRawSync(plaintext) : plaintext;
   const cipher = createCipheriv('aes-256-gcm', key, nonce);
   cipher.setAAD(Buffer.from(aad, 'utf8'));
-  const ct = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-  return Buffer.concat([Buffer.from('SCRB', 'ascii'), Buffer.from([1]), nonce, ct, cipher.getAuthTag()]);
+  const ct = Buffer.concat([cipher.update(payload), cipher.final()]);
+  const header = Buffer.concat([Buffer.from('SCRB', 'ascii'), Buffer.from([version]), nonce]);
+  return Buffer.concat([header, ct, cipher.getAuthTag()]);
 }
 
 // A password's secret bytes: NFC-normalised, then UTF-8, nothing trimmed.
@@ -112,6 +118,8 @@ export function generate() {
       'Key-wrap AAD = "<libraryId>/keys/<slot>" with slot "password" or "recovery".',
       'Blob AAD = "<libraryId>/<scope>/<kind>/<revision>"; scope is a meeting UUID or "library". blob.sealed = seal(libraryKey, plaintext, blob.aad, nonce).',
       'A library kind may contain a slash: libraryBlob.aad = "<libraryId>/library/voice/<voiceId>/1" and libraryBlob.sealed = seal(libraryKey, plaintext, libraryBlob.aad, nonce).',
+      'Version 2 sealed blob = "SCRB" (ASCII) | 0x02 | 12-byte nonce | AES-256-GCM ciphertext of raw DEFLATE (RFC 1951: no zlib or gzip header) of the plaintext | 16-byte tag. The AAD is the same as version 1, and "plaintext" always means the uncompressed bytes. Key wraps are always version 1.',
+      'blobV2.sealed = seal(libraryKey, plaintext, blobV2.aad, nonce) as version 2, with blobV2.aad = blob.aad. DEFLATE output is not canonical across implementations: every blobV2* entry pins only that it opens to inputs.plaintext (the same plaintext as blob), never the compressed bytes. An implementation checks that it opens them all, not that it reproduces them.',
       'UUIDs in AADs and in every API path are canonical lowercase 8-4-4-4-12 hex; the server rejects anything else.',
       'libraryId is used exactly as the server returns it.',
       'Secret Key text = "A1-" + RFC 4648 base32 (uppercase, no padding) of the 16 bytes, 26 chars in groups 5-5-5-5-6 joined by "-"; the 2 padding bits of the last char must be zero.',
@@ -153,12 +161,38 @@ export function generate() {
       aad: libraryBlobAad,
       sealed: hex(seal(libraryKey, plaintext, libraryBlobAad, nonce)),
     },
+    blobV2: { aad: blobAad, sealed: hex(seal(libraryKey, plaintext, blobAad, nonce, 2)) },
   };
 }
 
-/** The exact bytes committed to disk: two-space JSON and a trailing newline. */
-export function render() {
-  return JSON.stringify(generate(), null, 2) + '\n';
+/** Keys of the version 2 entries, pinned by "opens to the plaintext", not by bytes. */
+export const isBlobV2Key = (key) => key.startsWith('blobV2');
+
+/**
+ * The bytes committed to disk: two-space JSON and a trailing newline.
+ * `existing` is the committed object, if any: version 2 entries this script
+ * does not produce (the Mac adds `blobV2Mac`) are carried over, in order,
+ * after the generated ones, so a regeneration never drops them.
+ */
+export function render(existing = {}) {
+  const out = generate();
+  for (const [key, value] of Object.entries(existing)) {
+    if (isBlobV2Key(key) && !(key in out)) out[key] = value;
+  }
+  return JSON.stringify(out, null, 2) + '\n';
+}
+
+/** Opens a version 2 sealed hex string; throws if it is not one or does not authenticate. */
+export function openV2(keyHex, aad, sealedHex) {
+  const blob = Buffer.from(sealedHex, 'hex');
+  if (blob.subarray(0, 4).toString('ascii') !== 'SCRB' || blob[4] !== 2) {
+    throw new Error('not a version 2 sealed blob');
+  }
+  const decipher = createDecipheriv('aes-256-gcm', Buffer.from(keyHex, 'hex'), blob.subarray(5, 17));
+  decipher.setAAD(Buffer.from(aad, 'utf8'));
+  decipher.setAuthTag(blob.subarray(blob.length - 16));
+  const ct = blob.subarray(17, blob.length - 16);
+  return inflateRawSync(Buffer.concat([decipher.update(ct), decipher.final()]));
 }
 
 export const VECTORS_PATH = fileURLToPath(
@@ -166,10 +200,11 @@ export const VECTORS_PATH = fileURLToPath(
 );
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const existing = existsSync(VECTORS_PATH) ? JSON.parse(readFileSync(VECTORS_PATH, 'utf8')) : {};
   if (process.argv.includes('--write')) {
-    writeFileSync(VECTORS_PATH, render());
+    writeFileSync(VECTORS_PATH, render(existing));
     console.log(`wrote ${VECTORS_PATH}`);
   } else {
-    process.stdout.write(render());
+    process.stdout.write(render(existing));
   }
 }
