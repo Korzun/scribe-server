@@ -39,13 +39,14 @@ export type LibraryRouterDeps = {
 };
 
 /**
- * A key wrap is a sealed 32-byte Library Key: header + 32 + tag, exactly. A
- * wrong-length or unsealed blob here would be stored and only discovered at
- * the first unlock, when it is too late to re-run setup.
+ * A key wrap is a sealed 32-byte Library Key: header + 32 + tag, exactly, and
+ * always version 1 (a compressed wrap is "not sealed"). A wrong-length or
+ * unsealed blob here would be stored and only discovered at the first unlock,
+ * when it is too late to re-run setup.
  */
 export const WRAP_LENGTH = SEAL_HEADER_LENGTH + 32 + TAG_LENGTH;
 export const sealedWrap = () =>
-  base64Bytes(WRAP_LENGTH, WRAP_LENGTH).refine(isSealed, 'not sealed');
+  base64Bytes(WRAP_LENGTH, WRAP_LENGTH).refine((bytes) => isSealed(bytes, [1]), 'not sealed');
 
 /** The new password material the client derived and rewrapped; shared with the recovery route. */
 export const newPasswordFields = {

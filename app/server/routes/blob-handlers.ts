@@ -19,9 +19,10 @@ const log = logger('BlobRoute');
  * Every byte that arrives here was sealed on a Mac; the vault cannot read it
  * and never tries. It checks only what it can without a key: the body hashes
  * to the `X-Scribe-Sha256` the Mac declared (so a body damaged in transit is
- * refused before anything touches disk), and it starts with the `SCRB\x01`
- * header (so a client bug that forgets to seal is refused rather than stored
- * as plaintext at rest, the one thing spec §1 forbids outright).
+ * refused before anything touches disk), and it starts with a `SCRB\x01` or
+ * `SCRB\x02` (compressed payload) header (so a client bug that forgets to seal
+ * is refused rather than stored as plaintext at rest, the one thing spec §1
+ * forbids outright).
  *
  * Nothing here logs a body or a blob: only `scope/kind`, revision, size and
  * status (the service logs the outcome of each write).

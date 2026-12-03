@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { parseSecretKey } from '../crypto/codes';
 import { deriveAccountKeys } from '../crypto/kdf';
-import { blobAad, keyWrapAad, open, seal } from '../crypto/seal';
+import { blobAad, keyWrapAad, open, seal, sealRaw } from '../crypto/seal';
 import { putBlob, tombstoneMeeting, type BlobsDeps } from '../services/blobs';
 import { createHarness, type Harness } from '../test-support/harness';
 import {
@@ -160,12 +160,27 @@ describe('POST /api/v1/library', () => {
     const tiny = await client.createLibrary({ ...body, passwordWrap: b64(1) });
     // Right length (4+1+12+32+16 = 65) but not a sealed blob.
     const unsealed = await client.createLibrary({ ...body, passwordWrap: b64(65) });
+    // Right length and a sealed header, but version 2: wraps are version 1 only.
+    const compressedWrap = await client.createLibrary({
+      ...body,
+      passwordWrap: sealRaw(2, crypto.randomBytes(32), crypto.randomBytes(32), 'aad').toString(
+        'base64'
+      ),
+    });
     const badRecoveryWrap = await client.createLibrary({
       ...body,
       recoveryCodes: [{ authKey: b64(32), wrap: b64(65) }, ...body.recoveryCodes.slice(1)],
     });
 
-    for (const res of [missing, notTen, notBase64, tiny, unsealed, badRecoveryWrap]) {
+    for (const res of [
+      missing,
+      notTen,
+      notBase64,
+      tiny,
+      unsealed,
+      compressedWrap,
+      badRecoveryWrap,
+    ]) {
       expect(res.status).toBe(400);
       expect(res.body).toEqual({ error: 'Invalid request' });
     }
