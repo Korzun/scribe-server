@@ -1,0 +1,203 @@
+# Web library: reading meetings in the browser
+
+Status: draft, for Simon's approval.
+
+## Intent
+
+The admin page becomes a place to read the library: a list of meetings in Bookplate's book-row
+style, and a meeting page modelled on the Scribe Mac app, timeline included. The main spec
+(2026-11-05, §1 "Non-goals") deferred this as "a later design"; this is that design.
+
+Decided with Simon (2026-12-06):
+
+- **Read-only.** No title, speaker or tag edits in this version. Edits mean writing sealed blobs
+  back and merging `labels` with the Macs (§6 of the main spec); that is its own step.
+- **Meetings is the landing tab.** Nav: Meetings, Storage, Devices, Assistants, and Account on
+  the right.
+- **Unlock is split between this browser and the vault**, after 1Password's device-key pattern,
+  with a **1 hour idle lock**.
+
+## What exists today
+
+- A browser session (access JWT plus a rotating, httpOnly refresh cookie, 30 days) is already
+  accepted by `GET /api/v1/meetings`, `GET /api/v1/meetings/:id/blobs/:kind` and
+  `GET /api/v1/library/blobs/*` (`ownerAuth`).
+- The client derives the Account Unlock Key, the KEK and the auth key in WebCrypto
+  (`lib/kdf.ts`) and opens sealed blobs (`lib/seal.ts`, version 1 only). The connect page already
+  unwraps the Library Key in the browser after a password prompt.
+- The vault's MCP reader (`mcp/library-reader.ts`, `mcp/artifacts.ts`) is the reference for
+  reading a meeting: current revision, `blobAad(libraryId, meetingId, kind, revision)`, and the
+  artifact JSON shapes, which mirror Scribe's Swift `Codable` types.
+- The vault knows no titles or dates: those are inside `manifest` (§3 "What stays in plaintext").
+
+## 1. Unlocking the library in the browser
+
+### The model
+
+1Password's passkey/SSO unlock keeps a random **device key** on the client and the account's
+unlock material on the server, encrypted under that device key, released only after a successful
+sign-in: an attacker needs "a device key and successful passkey or SSO authentication"
+([security design, ch. 9 and A.10.3](https://agilebits.github.io/security-design/passkeySSO.html)).
+Scribe does the same with the Library Key (LK):
+
+1. **Sign-in, as today:** password and Secret Key derive `AuthK` (sent) and the KEK (kept). New:
+   the client fetches the password wrap, unwraps LK in memory, and drops the KEK.
+2. **Device key:** the client generates a random AES-256-GCM key with `extractable: false` and
+   stores the `CryptoKey` in IndexedDB. Script on the page can use it; nothing can read its
+   bytes. A new one is made at every password unlock; the old one is deleted.
+3. **Unlock bundle:** `seal(deviceKey, LK, aad = "<libraryId>/unlock/<sessionId>")`, sent to the
+   vault and stored against the browser session. The client keeps no copy.
+4. **Reload or new tab:** the refresh cookie gets an access token as today; the client asks for
+   the bundle, opens it with the device key, and holds LK in memory. No password.
+5. **Lock:** the vault deletes the bundle and the client deletes the device key and drops LK. The
+   next visit asks for the password (the Secret Key is still remembered).
+
+Why not unlock from the session token itself: the token travels to the vault on every request,
+so a key derived from it would let the vault read the library, against "nothing stored on the
+vault is readable without keys the owner holds". The MCP path accepts that for assistants
+(main spec §10), which have nowhere else to keep a key; a browser does.
+
+| Holder | Has | Can read meetings? |
+|---|---|---|
+| This browser profile | the device key only | no, without a live session |
+| The vault (or its disk, or a backup) | the bundle, sealed under a key it never sees | no |
+| Attacker | needs this browser's IndexedDB **and** a live session cookie | yes |
+
+That matches 1Password's two-part requirement; their browser device key is stored "lightly
+obfuscated" on disk, ours is a non-extractable WebCrypto key, at least as strong.
+
+### Idle lock: 1 hour
+
+- **Idle means no input in any Scribe tab**: no pointer, key or scroll events. Background token
+  refreshes (every 15 min) are not activity, or an open tab would never lock.
+- The client reports activity at most once every 5 minutes while there is input
+  (`POST /api/v1/session/activity`). The vault records `lastActiveAt` on the session.
+- The vault releases the bundle only while `now − lastActiveAt < 1 h`; past that it deletes it and
+  answers `404`, and the client shows the Unlock screen.
+- An open tab also locks itself: after 1 h with no input it drops LK and shows the Unlock screen,
+  without waiting for a request.
+- **Lock now** in the Account page; **Sign out** locks too.
+
+### Vault changes
+
+- **A stable browser session.** Refresh tokens rotate today with nothing linking one to the next.
+  New `browser_sessions` row (`id`, `createdAt`, `lastActiveAt`, `expiresAt`); each refresh token
+  gains `sessionId`, and rotation keeps it. The access JWT carries `sid`.
+- **`unlock_bundles`**: `sessionId` (PK, cascades with the session), `bundle` (sealed bytes),
+  `createdAt`. At most one per session.
+- **Routes** (session auth only, never a device token):
+  - `PUT /api/v1/session/unlock` stores the bundle for this session (replaces any).
+  - `GET /api/v1/session/unlock` returns it while the session is active within the hour, else
+    deletes it and answers `404`.
+  - `DELETE /api/v1/session/unlock` locks.
+  - `POST /api/v1/session/activity` sets `lastActiveAt`.
+  - `DELETE /api/v1/session` (sign-out) deletes the session, its refresh tokens and its bundle.
+- Nothing logs a bundle, a device key or a session id with anything else.
+
+## 2. Reading meetings
+
+### Blob reading in the client
+
+- `lib/seal.ts` opens **version 2** (raw DEFLATE before sealing) with `DecompressionStream
+  ('deflate-raw')`, with the same 64 MiB inflate cap as the server.
+- A `lib/library.ts` reader mirrors `mcp/library-reader.ts`: current revision from the listing,
+  `blobAad`, parse JSON, and **a blob that does not open reads as absent**, so one bad file hides
+  one artifact. Artifact types are shared with the server's `mcp/artifacts.ts` (moved to a shared
+  module, or copied with the conformance fixture guarding drift).
+- **Plaintext never touches storage in the browser:** decrypted artifacts live in memory only (a
+  per-tab cache), never in IndexedDB, localStorage or the Cache API.
+
+### Listing: one batch request
+
+Sorting by date needs every manifest, and the vault cannot sort for us. One request per
+meeting does not scale (hundreds of meetings, three blobs each). New, read-only:
+
+- `POST /api/v1/meetings/blobs` with `{ kinds: ["manifest", "summary", "tags"], after?, limit? }`
+  answers `{ meetings: [{ id, blobs: [{ kind, revision, data: base64 }] }], nextAfter }`. The
+  vault returns ciphertext only, as the single-blob route does; limit 200 meetings per page.
+
+The client loads every page of manifests at start (small), sorts, groups, then renders. The tag
+list (`library/blobs/tag-list`) is read once.
+
+### Nav and routes
+
+- `/` Meetings (the list), `/meetings/:id` a meeting, then `/storage`, `/devices`, `/assistants`,
+  `/account`. The meeting page has the nav bar and a back link to the list.
+
+## 3. The meeting list
+
+Bookplate's `BookRow` shape: a `CardRow` per meeting, the whole row a link to `/meetings/:id`.
+
+- **Groups, newest first**, as the Mac sidebar (`ScribeLibrary/MeetingGrouping.swift`): Today,
+  Yesterday, weekday names for the past 6 days, Last Week, month names for this year, then years.
+  Group headings stick while scrolling.
+- **Row:**
+  1. title (one line, truncated), start time on the right: clock only when the group names the
+     day ("9:00 AM"), else "Aug 20, 9:00 AM"; `scheduledStart` when there is one.
+  2. details, muted: "50 min", plus "ran 12 min over" or "ended 5 min early" past 2 minutes.
+  3. tag chips (Context tags with their colour), or nothing.
+  4. the summary's first line, muted; a stale summary (fingerprint mismatch) is not shown.
+- **Speaker count is left out of the row.** It needs `transcript.json`, the largest blob; the
+  Mac has it locally, the browser would download every transcript to show it. The meeting page
+  shows it.
+- **States:** Loading (spinner), "No meetings yet", "Couldn't load", and the Unlock screen.
+- **Search is out of this version.** The Mac's palette searches transcripts, which means
+  decrypting all of them in the browser; it is its own design.
+
+## 4. The meeting page
+
+Modelled on Scribe's `LibraryWindow.swift` detail view, read-only, top to bottom:
+
+- **Header:** title (`Heading`); date line "Tue 3 Sep, 9:00–9:30 AM · ran 5 min over" or
+  "50 min"; on the right "4 speakers · 2 unidentified", which opens a read-only roster (name,
+  line count, and how the name was found: named, recognised voice, inferred, generated).
+- **Tags:** one chip per applied tag, in Context, Format, Topic order.
+- **Summary:** a paragraph; muted when stale.
+- **Timeline card:**
+  - Header: disclosure chevron, "Timeline", duration on the right ("15min 35sec").
+  - Bar: speaker-coloured segments over a track; silence unpainted; shortest segments drawn
+    first so a long turn covers a backchannel. Scale is the last utterance's end, as on the Mac.
+  - **Follows the transcript:** parts not in view are dimmed and each visible stretch gets a
+    cursor outline; a click or drag on the bar or a lane scrolls the transcript to that moment.
+  - **Expanded:** one lane per speaker, by talk time, with name in their colour and
+    "4min 10sec · 37%".
+- **Transcript:** a timestamp gutter (`mm:ss` or `h:mm:ss`), the speaker name in their colour,
+  the text. The Mac's markers carry over: "Name (?)" in muted for an uncertain speaker
+  (`speakerConfidence < 0.5`), "~" before overlapped speech, "[crosstalk]" for overlapped low
+  confidence text, "continues" for a resumed turn, and "5 min of silence" between lines 60 s or
+  more apart.
+- **Speaker colours:** Scribe's six, light and dark (blue, orange, purple, teal, pink, green),
+  assigned in order of first appearance; added to the app through the design system's
+  `labelTone`/theme `extend`, never literal hex in components.
+- **States:** "Not transcribed yet", "This transcript could not be read", loading.
+- **Links:** `/meetings/:id?utterance=N` scrolls to that line and tints it briefly, matching the
+  MCP's `scribe://meeting/<id>?utterance=<index>`.
+
+The display rules (which lines merge or split, backchannels, silence) are ported from
+`ScribeLibrary/TranscriptRendering.swift` and `TimelineRendering.swift`, with tests from
+fixtures, so the page reads a meeting the way the Mac does.
+
+## Testing
+
+- Unit: v2 opening; the reader's "absent on failure"; grouping and time labels; the rendering
+  and timeline geometry ported from Swift, against fixtures.
+- Vault: session id survives rotation; bundle stored, released within the hour, deleted after,
+  on lock and on sign-out; never released to a device token or another session.
+- Client: Unlock screen on a missing bundle; the in-tab idle lock; no plaintext written to
+  IndexedDB or localStorage (asserted).
+- By hand on the demo vault with generated meetings, Chromium and Safari.
+
+## Build order
+
+1. Vault: browser sessions, unlock bundle, activity, batch blob read. Client: v2 opening, device
+   key, Unlock screen, idle lock, Lock now.
+2. The meeting list as the landing page.
+3. The meeting page, transcript first, then the timeline.
+4. Demo data: a script that seeds the demo vault with a few realistic meetings.
+
+## Calls for Simon
+
+1. The speaker count left out of list rows (§3).
+2. Search deferred (§3).
+3. A device key per password unlock, rather than one per browser kept across unlocks: it makes
+   a lock also forget the device key, at the cost of nothing.
