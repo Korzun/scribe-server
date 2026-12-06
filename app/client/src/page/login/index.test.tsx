@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -204,12 +204,27 @@ describe('LoginPage', () => {
   });
 
   it('links to recovery and to the keys-lost reset', async () => {
-    const user = userEvent.setup();
     renderWithProviders(<LoginPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'Forgot password' }));
-    expect(routerMocks.navigate).toHaveBeenLastCalledWith('/recover');
-    await user.click(screen.getByRole('button', { name: 'Lost everything' }));
-    expect(routerMocks.navigate).toHaveBeenLastCalledWith('/reset');
+    expect(await screen.findByRole('link', { name: 'Forgot password' })).toHaveAttribute(
+      'href',
+      '/recover'
+    );
+    expect(screen.getByRole('link', { name: 'Lost everything' })).toHaveAttribute('href', '/reset');
+  });
+
+  it('a second submit while signing in posts one session', async () => {
+    renderWithProviders(<LoginPage />);
+    const user = userEvent.setup();
+    const keyField = await screen.findByPlaceholderText('Secret Key');
+    await user.type(screen.getByPlaceholderText('Password'), v.inputs.password);
+    await user.clear(keyField);
+    await user.type(keyField, v.formatted.secretKey);
+    const form = screen.getByRole('button', { name: 'Sign In' }).closest('form');
+    fireEvent.submit(form as HTMLFormElement);
+    fireEvent.submit(form as HTMLFormElement);
+    await waitFor(() => expect(posts('/api/v1/session')).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(posts('/api/v1/session')).toHaveLength(1);
   });
 });

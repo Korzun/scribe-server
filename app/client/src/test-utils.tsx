@@ -1,3 +1,5 @@
+import { ThemeProvider } from '@korzun/design/theme';
+import { ToastProvider } from '@korzun/design/toast';
 import { render, type RenderOptions } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -6,8 +8,6 @@ import {
   Context as AuthContext,
   type AuthContext as AuthContextType,
 } from './provider/auth/context';
-import { ThemeProvider } from './provider/theme/provider';
-import { ToastProvider } from './provider/toast';
 
 interface RenderWithProvidersOptions extends Omit<RenderOptions, 'wrapper'> {
   /** Overrides for the auth context; signed out and settled by default. */

@@ -1,17 +1,16 @@
-import { useActionState, useEffect, useState } from 'react';
+import { Card, ErrorMessage, Page, Space, Text } from '@korzun/design/component';
+import { Button, Checkbox, TextInput } from '@korzun/design/control';
+import { useToast } from '@korzun/design/toast';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { Card, Page } from '~/component';
-import { Button, TextInput } from '~/control';
+import { useSubmit } from '~/hook/use-submit';
 import { api, serverMessage } from '~/lib/api';
 import { rememberSecretKey } from '~/lib/secret-key-store';
 import { createLibrary, type Kit, KIT_FILE_NAME, kitFileText, prepareLibrary } from '~/lib/setup';
 import { extractAccessToken } from '~/lib/token';
 import { useAuth } from '~/provider/auth';
-import { useToast } from '~/provider/toast';
 import { path } from '~/router';
-
-import { useStyle } from './style';
 
 const MIN_SETUP_CODE_LENGTH = 12;
 
@@ -36,7 +35,6 @@ type Status = { libraryExists: boolean; version: string; publicUrl: string | nul
  * the kit on screen so the owner retries with the same Secret Key.
  */
 export const SetupPage = () => {
-  const styles = useStyle();
   const navigate = useNavigate();
   const toast = useToast();
   const { signIn } = useAuth();
@@ -70,27 +68,26 @@ export const SetupPage = () => {
 
   const incomplete = !password || !confirm || !setupCode;
 
-  const [, continueAction, preparing] = useActionState(async () => {
+  const [continueAction, preparing] = useSubmit(async () => {
     if ((password ?? '') !== (confirm ?? '')) {
       setMismatch(true);
-      return null;
+      return;
     }
     if (Array.from(setupCode ?? '').length < MIN_SETUP_CODE_LENGTH) {
       setShortCode(true);
-      return null;
+      return;
     }
-    if (incomplete) return null;
+    if (incomplete) return;
     try {
       setKit(await prepareLibrary(password));
     } catch {
       // WebCrypto exists only in a secure context (HTTPS or localhost).
       toast(NO_CRYPTO, 'error');
     }
-    return null;
-  }, null);
+  });
 
-  const [, createAction, creating] = useActionState(async () => {
-    if (kit === null || !saved || !setupCode) return null;
+  const [createAction, creating] = useSubmit(async () => {
+    if (kit === null || !saved || !setupCode) return;
     const result = await createLibrary(kit, setupCode);
     if (result.ok) {
       const session = await api<unknown>('/api/v1/session', {
@@ -103,10 +100,10 @@ export const SetupPage = () => {
         // The library exists; only the automatic sign-in failed.
         toast('Library created — sign in with your password and Secret Key', 'success');
         void navigate(path.login());
-        return null;
+        return;
       }
       signIn(accessToken);
-      return null;
+      return;
     }
     switch (result.status) {
       case 409:
@@ -129,8 +126,7 @@ export const SetupPage = () => {
         // 403: wrong or missing setup code. The kit stays; only the code changes.
         toast(result.error, 'error');
     }
-    return null;
-  }, null);
+  });
 
   const vaultUrl = status?.publicUrl ?? window.location.origin;
 
@@ -157,121 +153,102 @@ export const SetupPage = () => {
   if (status === null) return null;
 
   return (
-    <Page type="minimal">
-      <div className={styles.root}>
-        <div className={styles.stack}>
-          {kit === null ? (
-            <Card title="Create your library">
-              <form className={styles.form} action={continueAction}>
-                <p className={styles.explain}>{CHOOSE_PASSWORD}</p>
-                <div className={styles.inputContainer}>
-                  <TextInput
-                    placeholder="Password"
-                    name="password"
-                    autoComplete="new-password"
-                    password
-                    onChange={(next) => {
-                      setPassword(next);
-                      setMismatch(false);
-                    }}
-                    value={password}
-                  />
-                  <TextInput
-                    placeholder="Confirm password"
-                    name="confirmPassword"
-                    autoComplete="new-password"
-                    password
-                    onChange={(next) => {
-                      setConfirm(next);
-                      setMismatch(false);
-                    }}
-                    value={confirm}
-                  />
-                  {mismatch && (
-                    <div role="alert" className={styles.error}>
-                      {MISMATCH}
-                    </div>
-                  )}
-                  <TextInput
-                    placeholder="Setup code"
-                    name="setupCode"
-                    autoComplete="off"
-                    password
-                    onChange={(next) => {
-                      setSetupCode(next);
-                      setShortCode(false);
-                    }}
-                    value={setupCode}
-                  />
-                  {shortCode && (
-                    <div role="alert" className={styles.error}>
-                      {SHORT_SETUP_CODE}
-                    </div>
-                  )}
-                </div>
-                <Button
-                  submit
-                  disabled={incomplete}
-                  loading={preparing}
-                  type="primary"
-                  radius="card"
-                >
-                  Continue
-                </Button>
-              </form>
-            </Card>
-          ) : (
-            <Card title="Your kit">
-              <form className={styles.form} action={createAction}>
-                <p className={styles.explain}>{KIT_INTRO}</p>
-                <div className={styles.kitLabel}>Secret Key</div>
-                <div className={styles.secretKey}>{kit.secretKey}</div>
-                <div className={styles.kitLabel}>Recovery codes</div>
-                <ul className={styles.codes}>
+    <Page type="form">
+      {kit === null ? (
+        <Card title="Create your library">
+          <form onSubmit={continueAction}>
+            <Space direction="vertical" gap="xxl">
+              <Text tone="secondary">{CHOOSE_PASSWORD}</Text>
+              <Space direction="vertical" gap="md">
+                <TextInput
+                  placeholder="Password"
+                  name="password"
+                  autoComplete="new-password"
+                  password
+                  onChange={(next) => {
+                    setPassword(next);
+                    setMismatch(false);
+                  }}
+                  value={password}
+                />
+                <TextInput
+                  placeholder="Confirm password"
+                  name="confirmPassword"
+                  autoComplete="new-password"
+                  password
+                  onChange={(next) => {
+                    setConfirm(next);
+                    setMismatch(false);
+                  }}
+                  value={confirm}
+                />
+                <ErrorMessage>{mismatch && MISMATCH}</ErrorMessage>
+                <TextInput
+                  placeholder="Setup code"
+                  name="setupCode"
+                  autoComplete="off"
+                  password
+                  onChange={(next) => {
+                    setSetupCode(next);
+                    setShortCode(false);
+                  }}
+                  value={setupCode}
+                />
+                <ErrorMessage>{shortCode && SHORT_SETUP_CODE}</ErrorMessage>
+              </Space>
+              <Button submit disabled={incomplete} loading={preparing} type="primary">
+                Continue
+              </Button>
+            </Space>
+          </form>
+        </Card>
+      ) : (
+        <Card title="Your kit">
+          <form onSubmit={createAction}>
+            <Space direction="vertical" gap="xl">
+              <Text tone="secondary">{KIT_INTRO}</Text>
+              <Space direction="vertical" gap="xs">
+                <Text size="sm" tone="secondary">
+                  Secret Key
+                </Text>
+                {/* The one place the Secret Key is shown in full. */}
+                <Text size="lg" mono breakWords>
+                  {kit.secretKey}
+                </Text>
+              </Space>
+              <Space direction="vertical" gap="xs">
+                <Text size="sm" tone="secondary">
+                  Recovery codes
+                </Text>
+                <Space as="ul" direction="vertical" gap="xs">
                   {kit.recoveryCodes.map((code) => (
-                    <li key={code}>{code}</li>
+                    <li key={code}>
+                      <Text mono>{code}</Text>
+                    </li>
                   ))}
-                </ul>
-                <div className={styles.actions}>
-                  <Button onClick={() => void copy()}>Copy</Button>
-                  <Button onClick={download}>Download kit</Button>
-                </div>
-                <label className={styles.saved}>
-                  <input
-                    type="checkbox"
-                    name="saved"
-                    checked={saved}
-                    onChange={(event) => setSaved(event.target.checked)}
-                  />
-                  <span>{SAVED}</span>
-                </label>
-                <div className={styles.inputContainer}>
-                  <TextInput
-                    placeholder="Setup code"
-                    name="setupCode"
-                    autoComplete="off"
-                    password
-                    onChange={setSetupCode}
-                    value={setupCode}
-                  />
-                </div>
-                <Button
-                  submit
-                  disabled={!saved || !setupCode}
-                  loading={creating}
-                  type="primary"
-                  radius="card"
-                >
-                  Create library
-                </Button>
-              </form>
-            </Card>
-          )}
-          <Button type="default" onClick={() => void navigate(path.login())}>
-            Already have a library? Sign in
-          </Button>
-        </div>
-      </div>
+                </Space>
+              </Space>
+              <Space>
+                <Button onClick={() => void copy()}>Copy</Button>
+                <Button onClick={download}>Download kit</Button>
+              </Space>
+              <Checkbox name="saved" label={SAVED} checked={saved} onChange={setSaved} />
+              <TextInput
+                placeholder="Setup code"
+                name="setupCode"
+                autoComplete="off"
+                password
+                onChange={setSetupCode}
+                value={setupCode}
+              />
+              <Button submit disabled={!saved || !setupCode} loading={creating} type="primary">
+                Create library
+              </Button>
+            </Space>
+          </form>
+        </Card>
+      )}
+      <Button to={path.login()}>Already have a library? Sign in</Button>
     </Page>
   );
 };

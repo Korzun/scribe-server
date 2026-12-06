@@ -124,13 +124,13 @@ describe('SetupPage', () => {
     expect(mocks.prepareLibrary).toHaveBeenCalledWith(PASSWORD);
 
     const create = screen.getByRole('button', { name: 'Create library' });
-    expect(create).toBeDisabled();
+    expect(create).toHaveAttribute('aria-disabled', 'true');
     await user.click(
       screen.getByRole('checkbox', {
         name: 'I have saved my Secret Key and recovery codes somewhere safe.',
       })
     );
-    expect(create).toBeEnabled();
+    expect(create).not.toHaveAttribute('aria-disabled');
     expect(posts('/api/v1/library')).toHaveLength(0);
   });
 

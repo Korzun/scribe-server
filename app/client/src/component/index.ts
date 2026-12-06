@@ -1,10 +1,9 @@
-export { AssistantsCard } from './assistants-card';
-export { Card } from './card';
-export { CardRow } from './card-row';
+export { AssistantCard } from './assistant-card';
+export { AssistantList } from './assistant-list';
+export { ChangePasswordCard } from './change-password-card';
 export { DeviceList } from './device-list';
-export { DeviceRow } from './device-row';
-export { EmptyState } from './empty-state';
+export { DeviceCard } from './device-card';
 export { JobsCard } from './jobs-card';
-export { Page } from './page';
-export { SecurityCard } from './security-card';
+export { RecoveryCodesCard } from './recovery-codes-card';
+export { SecretKeyCard } from './secret-key-card';
 export { StorageCard } from './storage-card';

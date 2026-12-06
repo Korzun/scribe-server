@@ -1,20 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Device } from '~/lib/dashboard';
 import { renderWithProviders } from '~/test-utils';
 
 import { DeviceList } from './index';
-
-beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = function showModal() {
-    this.setAttribute('open', '');
-  };
-  HTMLDialogElement.prototype.close = function close() {
-    this.removeAttribute('open');
-  };
-});
 
 const NOW = 1_800_000_000_000;
 const mac = (id: string, name: string, revokedAt: number | null = null): Device => ({

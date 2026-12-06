@@ -1,8 +1,10 @@
-import { useActionState, useEffect, useState } from 'react';
+import { Card, ErrorMessage, Page, Space, Text } from '@korzun/design/component';
+import { Button, TextInput, TextLink } from '@korzun/design/control';
+import { useToast } from '@korzun/design/toast';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { Card, Page } from '~/component';
-import { Button, TextInput } from '~/control';
+import { useSubmit } from '~/hook/use-submit';
 import { api, serverMessage } from '~/lib/api';
 import { fromBase64, toBase64 } from '~/lib/bytes';
 import { formatSecretKey, parseSecretKey } from '~/lib/codes';
@@ -10,10 +12,7 @@ import { deriveAccountKeys, passwordBytes } from '~/lib/kdf';
 import { forgetSecretKey, recallSecretKey, rememberSecretKey } from '~/lib/secret-key-store';
 import { extractAccessToken } from '~/lib/token';
 import { useAuth } from '~/provider/auth';
-import { useToast } from '~/provider/toast';
 import { path } from '~/router';
-
-import { useStyle } from './style';
 
 const NETWORK_ERROR = 'Network error — please try again';
 
@@ -27,7 +26,6 @@ type Salts = { passwordSalt: string; recoverySalt: string };
  * after a successful sign-in, so next time only the password is typed.
  */
 export const LoginPage = () => {
-  const styles = useStyle();
   const navigate = useNavigate();
   const showToast = useToast();
   const { signIn } = useAuth();
@@ -59,11 +57,11 @@ export const LoginPage = () => {
     if (libraryExists === false) void navigate(path.setup(), { replace: true });
   }, [libraryExists, navigate]);
 
-  const [, submitAction, isPending] = useActionState(async () => {
+  const [submitAction, isPending] = useSubmit(async () => {
     const secretKey = parseSecretKey(secretKeyText ?? '');
     if (secretKey === null) {
       setKeyError(true);
-      return null;
+      return;
     }
     setKeyError(false);
 
@@ -71,7 +69,7 @@ export const LoginPage = () => {
     if (!salts.ok) {
       if (salts.status === 404) setLibraryExists(false);
       else showToast(salts.status === 0 ? NETWORK_ERROR : salts.error, 'error');
-      return null;
+      return;
     }
 
     let authKey: Uint8Array;
@@ -84,7 +82,7 @@ export const LoginPage = () => {
     } catch {
       // WebCrypto exists only in a secure context (HTTPS or localhost).
       showToast('This browser cannot derive your keys here — open the vault over HTTPS', 'error');
-      return null;
+      return;
     }
 
     const result = await api<unknown>('/api/v1/session', {
@@ -95,14 +93,14 @@ export const LoginPage = () => {
       const accessToken = extractAccessToken(result.body);
       if (accessToken === null) {
         showToast('Unexpected response from server', 'error');
-        return null;
+        return;
       }
       // The canonical spelling, whatever grouping or case was typed.
       const formatted = formatSecretKey(secretKey);
       rememberSecretKey(formatted);
       setRemembered(formatted);
       signIn(accessToken);
-      return null;
+      return;
     }
     switch (result.status) {
       case 401:
@@ -128,8 +126,7 @@ export const LoginPage = () => {
       default:
         showToast(result.error, 'error');
     }
-    return null;
-  }, null);
+  });
 
   const forgetKey = () => {
     forgetSecretKey();
@@ -137,62 +134,51 @@ export const LoginPage = () => {
     setSecretKeyText(undefined);
   };
 
-  if (libraryExists === null) return null;
+  // null while the status loads; false while redirecting to setup.
+  if (!libraryExists) return null;
 
   return (
-    <Page type="minimal">
-      <div className={styles.root}>
-        {libraryExists ? (
-          <div className={styles.stack}>
-            <Card>
-              <form className={styles.form} action={submitAction}>
-                <div className={styles.inputContainer}>
-                  <TextInput
-                    placeholder="Password"
-                    name="password"
-                    autoComplete="current-password"
-                    onChange={setPassword}
-                    password
-                    value={password}
-                  />
-                  <TextInput
-                    placeholder="Secret Key"
-                    name="secretKey"
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                    onChange={(next) => {
-                      setSecretKeyText(next);
-                      setKeyError(false);
-                    }}
-                    value={secretKeyText}
-                  />
-                  {keyError && (
-                    <div role="alert" className={styles.error}>
-                      That doesn&apos;t look like a Secret Key
-                    </div>
-                  )}
-                  {remembered !== null && (
-                    <Button type="link" onClick={forgetKey}>
-                      Forget this key on this browser
-                    </Button>
-                  )}
-                </div>
-                <Button submit loading={isPending} type="primary" radius="card">
-                  Sign In
-                </Button>
-              </form>
-            </Card>
-            <div className={styles.links}>
-              <Button type="default" onClick={() => void navigate(path.recover())}>
-                Forgot password
-              </Button>
-              <Button type="default" onClick={() => void navigate(path.reset())}>
-                Lost everything
-              </Button>
-            </div>
-          </div>
-        ) : null}
-      </div>
+    <Page type="form">
+      <Card>
+        <form onSubmit={submitAction}>
+          <Space direction="vertical" gap="xxl">
+            <Space direction="vertical" gap="md">
+              <TextInput
+                placeholder="Password"
+                name="password"
+                autoComplete="current-password"
+                onChange={setPassword}
+                password
+                value={password}
+              />
+              <TextInput
+                placeholder="Secret Key"
+                name="secretKey"
+                autoCapitalize="characters"
+                autoComplete="off"
+                onChange={(next) => {
+                  setSecretKeyText(next);
+                  setKeyError(false);
+                }}
+                value={secretKeyText}
+              />
+              <ErrorMessage>{keyError && "That doesn't look like a Secret Key"}</ErrorMessage>
+              {remembered !== null && (
+                <Text size="sm">
+                  <TextLink onClick={forgetKey}>Forget this key on this browser</TextLink>
+                </Text>
+              )}
+            </Space>
+            <Button submit loading={isPending} type="primary">
+              Sign In
+            </Button>
+          </Space>
+        </form>
+      </Card>
+      <Space justify="between">
+        <Button to={path.recover()}>Forgot password</Button>
+        <Button to={path.reset()}>Lost everything</Button>
+      </Space>
     </Page>
   );
 };
