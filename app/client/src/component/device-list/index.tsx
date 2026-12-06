@@ -1,12 +1,10 @@
+import { EmptyState } from '@korzun/design/component';
+import { ConfirmModal } from '@korzun/design/control';
 import { useState } from 'react';
 
-import { ConfirmModal } from '~/control';
 import type { Device } from '~/lib/dashboard';
 
-import { Card } from '../card';
-import { DeviceRow } from '../device-row';
-import { EmptyState } from '../empty-state';
-import { useStyle } from './style';
+import { DeviceCard } from '../device-card';
 
 export type DeviceListProps = {
   /** Undefined while loading. */
@@ -25,7 +23,6 @@ export const DeviceList = ({
   onRename,
   onRevoke,
 }: DeviceListProps) => {
-  const styles = useStyle();
   const [revoking, setRevoking] = useState<Device | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -38,7 +35,7 @@ export const DeviceList = ({
   };
 
   return (
-    <Card title="Devices">
+    <>
       {failed ? (
         <EmptyState title="Couldn't load" danger />
       ) : !devices ? (
@@ -46,9 +43,9 @@ export const DeviceList = ({
       ) : devices.length === 0 ? (
         <EmptyState title="No Macs enrolled yet." />
       ) : (
-        <div className={styles.list}>
+        <>
           {devices.map((device) => (
-            <DeviceRow
+            <DeviceCard
               key={device.id}
               device={device}
               now={now}
@@ -56,7 +53,7 @@ export const DeviceList = ({
               onRevoke={setRevoking}
             />
           ))}
-        </div>
+        </>
       )}
       <ConfirmModal
         isOpen={revoking !== null}
@@ -70,6 +67,6 @@ export const DeviceList = ({
         Revoke {revoking?.name}? That Mac can no longer reach the vault. Anything it already holds
         stays readable to it.
       </ConfirmModal>
-    </Card>
+    </>
   );
 };

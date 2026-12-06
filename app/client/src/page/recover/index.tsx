@@ -1,15 +1,14 @@
-import { useActionState, useState } from 'react';
+import { Card, ErrorMessage, Page, Space, Text } from '@korzun/design/component';
+import { Button, TextInput } from '@korzun/design/control';
+import { useToast } from '@korzun/design/toast';
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { Card, Page } from '~/component';
-import { Button, TextInput } from '~/control';
+import { useSubmit } from '~/hook/use-submit';
 import { recover } from '~/lib/account';
 import { serverMessage } from '~/lib/api';
 import { recallSecretKey } from '~/lib/secret-key-store';
-import { useToast } from '~/provider/toast';
 import { path } from '~/router';
-
-import { useStyle } from './style';
 
 const NEEDS_SECRET_KEY =
   'A recovery code needs your Secret Key. Without the Secret Key nothing can recover this library.';
@@ -21,7 +20,6 @@ const MISMATCH = "The new passwords don't match";
  * The code is spent; the owner then signs in with the new password.
  */
 export const RecoverPage = () => {
-  const styles = useStyle();
   const navigate = useNavigate();
   const toast = useToast();
   const [code, setCode] = useState<string | undefined>();
@@ -34,17 +32,17 @@ export const RecoverPage = () => {
 
   const incomplete = !code || !secretKey || !newPassword || !confirm;
 
-  const [, submitAction, isPending] = useActionState(async () => {
+  const [submitAction, isPending] = useSubmit(async () => {
     if ((newPassword ?? '') !== (confirm ?? '')) {
       setMismatch(true);
-      return null;
+      return;
     }
-    if (incomplete) return null;
+    if (incomplete) return;
     const result = await recover({ code, secretKey, newPassword });
     if (result.ok) {
       toast('Password set — sign in with it now', 'success');
       void navigate(path.login());
-      return null;
+      return;
     }
     switch (result.status) {
       case 400:
@@ -68,71 +66,62 @@ export const RecoverPage = () => {
       default:
         toast(result.error, 'error');
     }
-    return null;
-  }, null);
+  });
 
   return (
-    <Page type="minimal">
-      <div className={styles.root}>
-        <div className={styles.stack}>
-          <Card title="Forgot password">
-            <form className={styles.form} action={submitAction}>
-              <p className={styles.explain}>{NEEDS_SECRET_KEY}</p>
-              <div className={styles.inputContainer}>
-                <TextInput
-                  placeholder="Recovery code"
-                  name="recoveryCode"
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  onChange={setCode}
-                  value={code}
-                />
-                <TextInput
-                  placeholder="Secret Key"
-                  name="secretKey"
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  onChange={setSecretKey}
-                  value={secretKey}
-                />
-                <TextInput
-                  placeholder="New password"
-                  name="newPassword"
-                  autoComplete="new-password"
-                  password
-                  onChange={(next) => {
-                    setNewPassword(next);
-                    setMismatch(false);
-                  }}
-                  value={newPassword}
-                />
-                <TextInput
-                  placeholder="Confirm new password"
-                  name="confirmPassword"
-                  autoComplete="new-password"
-                  password
-                  onChange={(next) => {
-                    setConfirm(next);
-                    setMismatch(false);
-                  }}
-                  value={confirm}
-                />
-                {mismatch && (
-                  <div role="alert" className={styles.error}>
-                    {MISMATCH}
-                  </div>
-                )}
-              </div>
-              <Button submit disabled={incomplete} loading={isPending} type="primary" radius="card">
-                Set new password
-              </Button>
-            </form>
-          </Card>
-          <Button type="default" onClick={() => void navigate(path.login())}>
-            Back to sign in
-          </Button>
-        </div>
-      </div>
+    <Page type="form">
+      <Card title="Forgot password">
+        <form onSubmit={submitAction}>
+          <Space direction="vertical" gap="xxl">
+            <Text tone="secondary">{NEEDS_SECRET_KEY}</Text>
+            <Space direction="vertical" gap="md">
+              <TextInput
+                placeholder="Recovery code"
+                name="recoveryCode"
+                autoCapitalize="characters"
+                autoComplete="off"
+                onChange={setCode}
+                value={code}
+              />
+              <TextInput
+                placeholder="Secret Key"
+                name="secretKey"
+                autoCapitalize="characters"
+                autoComplete="off"
+                onChange={setSecretKey}
+                value={secretKey}
+              />
+              <TextInput
+                placeholder="New password"
+                name="newPassword"
+                autoComplete="new-password"
+                password
+                onChange={(next) => {
+                  setNewPassword(next);
+                  setMismatch(false);
+                }}
+                value={newPassword}
+              />
+              <TextInput
+                placeholder="Confirm new password"
+                name="confirmPassword"
+                autoComplete="new-password"
+                password
+                onChange={(next) => {
+                  setConfirm(next);
+                  setMismatch(false);
+                }}
+                value={confirm}
+              />
+              <ErrorMessage>{mismatch && MISMATCH}</ErrorMessage>
+            </Space>
+            <Button submit disabled={incomplete} loading={isPending} type="primary">
+              Set new password
+            </Button>
+          </Space>
+        </form>
+      </Card>
+      <Button to={path.login()}>Back to sign in</Button>
     </Page>
   );
 };

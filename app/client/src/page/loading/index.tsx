@@ -1,15 +1,7 @@
-import { Page } from '~/component';
-import { SpinnerIcon } from '~/icon';
+import { Page, Spinner } from '@korzun/design/component';
 
-import { useStyle } from './style';
-
-export const LoadingPage = () => {
-  const styles = useStyle();
-  return (
-    <Page type="minimal">
-      <div className={styles.root}>
-        <SpinnerIcon role="status" aria-label="Loading" className={styles.spinner} />
-      </div>
-    </Page>
-  );
-};
+export const LoadingPage = () => (
+  <Page type="form">
+    <Spinner size="xxl" label="Loading" />
+  </Page>
+);

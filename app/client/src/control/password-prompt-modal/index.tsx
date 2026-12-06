@@ -1,8 +1,7 @@
+import { ErrorMessage, Space } from '@korzun/design/component';
+import { ConfirmModal, TextInput } from '@korzun/design/control';
+import { useOpenKey } from '@korzun/design/hooks';
 import { useState } from 'react';
-
-import { ConfirmModal } from '../confirm-modal';
-import { TextInput } from '../text-input';
-import { useStyle } from './style';
 
 export type PasswordPromptValues = {
   password: string;
@@ -32,7 +31,13 @@ const MISMATCH = "The new passwords don't match";
  * to derive the key that unwraps the Library Key. The fields start empty every
  * time the modal opens, so nothing typed lingers between prompts.
  */
-export const PasswordPromptModal = ({
+export const PasswordPromptModal = (props: PasswordPromptModalProps) => {
+  // A fresh dialog, and so fresh fields, on every open.
+  const key = useOpenKey(props.isOpen);
+  return <PasswordPromptDialog key={key} {...props} />;
+};
+
+const PasswordPromptDialog = ({
   isOpen,
   title,
   confirmText,
@@ -42,24 +47,11 @@ export const PasswordPromptModal = ({
   onCancel,
   onSubmit,
 }: PasswordPromptModalProps) => {
-  const styles = useStyle();
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [secretKey, setSecretKey] = useState('');
   const [mismatch, setMismatch] = useState(false);
-  const [wasOpen, setWasOpen] = useState(isOpen);
-
-  if (isOpen !== wasOpen) {
-    setWasOpen(isOpen);
-    if (isOpen) {
-      setPassword('');
-      setNewPassword('');
-      setConfirm('');
-      setSecretKey('');
-      setMismatch(false);
-    }
-  }
 
   const incomplete =
     password === '' ||
@@ -75,10 +67,6 @@ export const PasswordPromptModal = ({
     onSubmit({ password, newPassword, secretKey });
   };
 
-  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') submit();
-  };
-
   return (
     <ConfirmModal
       isOpen={isOpen}
@@ -86,10 +74,11 @@ export const PasswordPromptModal = ({
       confirmText={confirmText}
       confirmDisabled={incomplete}
       loading={loading}
+      form
       onCancel={onCancel}
       onConfirm={submit}
     >
-      <div className={styles.fields}>
+      <Space direction="vertical" gap="md">
         <TextInput
           name="password"
           placeholder={askNewPassword ? 'Current password' : 'Password'}
@@ -97,7 +86,6 @@ export const PasswordPromptModal = ({
           password
           value={password}
           onChange={(next) => setPassword(next ?? '')}
-          onKeyDown={onKeyDown}
         />
         {askSecretKey && (
           <TextInput
@@ -107,7 +95,6 @@ export const PasswordPromptModal = ({
             autoComplete="off"
             value={secretKey}
             onChange={(next) => setSecretKey(next ?? '')}
-            onKeyDown={onKeyDown}
           />
         )}
         {askNewPassword && (
@@ -122,7 +109,6 @@ export const PasswordPromptModal = ({
                 setNewPassword(next ?? '');
                 setMismatch(false);
               }}
-              onKeyDown={onKeyDown}
             />
             <TextInput
               name="confirmPassword"
@@ -134,16 +120,11 @@ export const PasswordPromptModal = ({
                 setConfirm(next ?? '');
                 setMismatch(false);
               }}
-              onKeyDown={onKeyDown}
             />
           </>
         )}
-        {mismatch && (
-          <div role="alert" className={styles.error}>
-            {MISMATCH}
-          </div>
-        )}
-      </div>
+        <ErrorMessage>{mismatch && MISMATCH}</ErrorMessage>
+      </Space>
     </ConfirmModal>
   );
 };

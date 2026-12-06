@@ -1,7 +1,18 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 
-import { ConnectPage, DashboardPage, LoginPage, RecoverPage, ResetPage, SetupPage } from '~/page';
+import {
+  AccountPage,
+  AssistantsPage,
+  ConnectPage,
+  DevicesPage,
+  LoginPage,
+  RecoverPage,
+  ResetPage,
+  SetupPage,
+  StoragePage,
+} from '~/page';
 
+import { NavLayout } from './nav-layout';
 import * as path from './path-internal';
 import { ProtectedRoute } from './protected-route';
 import { UnprotectedRoute } from './unprotected-route';
@@ -18,8 +29,14 @@ export const AppRouter = () => {
         </Route>
 
         <Route element={<ProtectedRoute />}>
-          <Route path={path.home()} element={<DashboardPage />} />
+          {/* Consent is a one-off screen an assistant sends the owner to: no nav. */}
           <Route path={path.connect()} element={<ConnectPage />} />
+          <Route element={<NavLayout />}>
+            <Route path={path.home()} element={<StoragePage />} />
+            <Route path={path.devices()} element={<DevicesPage />} />
+            <Route path={path.assistants()} element={<AssistantsPage />} />
+            <Route path={path.account()} element={<AccountPage />} />
+          </Route>
           <Route path="*" element={<Navigate to={path.home()} replace />} />
         </Route>
       </Routes>

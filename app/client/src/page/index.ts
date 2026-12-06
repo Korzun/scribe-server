@@ -1,7 +1,10 @@
+export { AccountPage } from './account';
+export { AssistantsPage } from './assistants';
 export { ConnectPage } from './connect';
-export { DashboardPage } from './dashboard';
+export { DevicesPage } from './devices';
 export { LoadingPage } from './loading';
 export { LoginPage } from './login';
 export { RecoverPage } from './recover';
 export { ResetPage } from './reset';
 export { SetupPage } from './setup';
+export { StoragePage } from './storage';

@@ -8,3 +8,9 @@ export const reset = () => '/reset';
 export const setup = () => '/setup';
 /** OAuth consent for an MCP assistant (spec §10): the authorize endpoint sends the browser here. */
 export const connect = () => '/connect';
+/** The Macs enrolled in the library. */
+export const devices = () => '/devices';
+/** The AI assistants connected through MCP. */
+export const assistants = () => '/assistants';
+/** The owner's keys: password, recovery codes, Secret Key; and sign out. */
+export const account = () => '/account';

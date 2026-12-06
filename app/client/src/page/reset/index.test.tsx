@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from '~/test-utils';
 
@@ -11,15 +11,6 @@ vi.mock('react-router', async (orig) => ({
   ...(await orig<typeof import('react-router')>()),
   useNavigate: () => mocks.navigate,
 }));
-
-beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = function showModal() {
-    this.setAttribute('open', '');
-  };
-  HTMLDialogElement.prototype.close = function close() {
-    this.removeAttribute('open');
-  };
-});
 
 let fetchMock: ReturnType<typeof vi.fn>;
 let answer: () => Response;
@@ -65,7 +56,7 @@ describe('ResetPage', () => {
     const confirm = within(dialog).getByRole('button', { name: 'Delete everything' });
     expect(confirm).toHaveAttribute('aria-disabled', 'true');
 
-    const word = within(dialog).getByPlaceholderText('DELETE');
+    const word = within(dialog).getByLabelText('Type "DELETE" to confirm');
     await user.type(word, 'delete');
     expect(confirm).toHaveAttribute('aria-disabled', 'true');
     await user.click(confirm);
@@ -98,7 +89,7 @@ describe('ResetPage', () => {
     await user.type(screen.getByPlaceholderText('Setup code'), 'nope');
     await user.click(screen.getByRole('button', { name: 'Delete the library' }));
     const dialog = screen.getByRole('dialog');
-    await user.type(within(dialog).getByPlaceholderText('DELETE'), 'DELETE');
+    await user.type(within(dialog).getByLabelText('Type "DELETE" to confirm'), 'DELETE');
     await user.click(within(dialog).getByRole('button', { name: 'Delete everything' }));
 
     expect(await screen.findByText('Wrong setup code')).toBeInTheDocument();

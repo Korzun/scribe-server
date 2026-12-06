@@ -1,12 +1,26 @@
+import { DocumentTitleProvider } from '@korzun/design/component';
+import { ThemeProvider } from '@korzun/design/theme';
+import { ToastProvider } from '@korzun/design/toast';
+import type { ReactNode } from 'react';
+
 import { buildProvidersTree } from './provider';
 import { AuthProvider } from './provider/auth';
-import { ThemeProvider } from './provider/theme';
-import { ToastProvider } from './provider/toast';
 import { AppRouter } from './router/';
 
+// Tabs read "Devices · Scribe"; a page with no title reads "Scribe".
+const DocumentTitle = ({ children }: { children: ReactNode }) => (
+  <DocumentTitleProvider appName="Scribe">{children}</DocumentTitleProvider>
+);
+
 // `ThemeProvider` is first, so it renders outermost — `buildProvidersTree`
-// nests each subsequent entry inside the previous one.
-const ProvidersTree = buildProvidersTree([[ThemeProvider], [AuthProvider], [ToastProvider]]);
+// nests each subsequent entry inside the previous one. Scribe has one owner,
+// so the appearance choice is saved for the device (no `identity`).
+const ProvidersTree = buildProvidersTree([
+  [ThemeProvider],
+  [DocumentTitle],
+  [AuthProvider],
+  [ToastProvider],
+]);
 
 export const App = () => (
   <ProvidersTree>

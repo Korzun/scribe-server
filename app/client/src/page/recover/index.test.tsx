@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -85,5 +85,23 @@ describe('RecoverPage', () => {
 
     expect(await screen.findByText('That code or Secret Key is wrong')).toBeInTheDocument();
     expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it('a second submit while recovering sends nothing more', async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    mocks.recover.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    renderWithProviders(<RecoverPage />);
+    const user = userEvent.setup();
+    await user.type(screen.getByPlaceholderText('Recovery code'), CODE);
+    await user.type(screen.getByPlaceholderText('Secret Key'), SECRET_KEY);
+    await user.type(screen.getByPlaceholderText('New password'), 'pw');
+    await user.type(screen.getByPlaceholderText('Confirm new password'), 'pw');
+    const form = screen.getByRole('button', { name: 'Set new password' }).closest('form');
+    fireEvent.submit(form as HTMLFormElement);
+    fireEvent.submit(form as HTMLFormElement);
+    finish({ ok: true, status: 204, body: undefined });
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/login'));
+    // A recovery code works once; a second request would spend it for nothing.
+    expect(mocks.recover).toHaveBeenCalledOnce();
   });
 });

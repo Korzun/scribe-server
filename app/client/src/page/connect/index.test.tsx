@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { rememberSecretKey } from '~/lib/secret-key-store';
 import { renderWithProviders } from '~/test-utils';
@@ -22,15 +22,6 @@ import { approveConnection, denyConnection, loadConsentClient } from '~/lib/conn
 const approve = vi.mocked(approveConnection);
 const deny = vi.mocked(denyConnection);
 const loadClient = vi.mocked(loadConsentClient);
-
-beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = function showModal() {
-    this.setAttribute('open', '');
-  };
-  HTMLDialogElement.prototype.close = function close() {
-    this.removeAttribute('open');
-  };
-});
 
 const LINK =
   '/connect?client_id=c1&redirect_uri=https%3A%2F%2Fclient.example%2Fcb&code_challenge=ch&state=xyz&scope=library%3Aread';

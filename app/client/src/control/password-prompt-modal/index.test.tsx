@@ -1,19 +1,10 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { renderWithProviders } from '~/test-utils';
 
 import { PasswordPromptModal } from './index';
-
-beforeAll(() => {
-  HTMLDialogElement.prototype.showModal = function showModal() {
-    this.setAttribute('open', '');
-  };
-  HTMLDialogElement.prototype.close = function close() {
-    this.removeAttribute('open');
-  };
-});
 
 const props = { title: 'Prompt', confirmText: 'Go', onCancel: () => undefined };
 
@@ -32,7 +23,8 @@ describe('PasswordPromptModal', () => {
     expect(screen.getByRole('alert')).toHaveTextContent("The new passwords don't match");
     expect(onSubmit).not.toHaveBeenCalled();
 
-    await user.type(screen.getByPlaceholderText('Confirm new password'), '{Backspace}a{Enter}');
+    await user.type(screen.getByPlaceholderText('Confirm new password'), '{Backspace}a');
+    await user.click(screen.getByRole('button', { name: 'Go' }));
     expect(onSubmit).toHaveBeenCalledWith({ password: 'old', newPassword: 'a', secretKey: '' });
   });
 

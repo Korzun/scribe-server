@@ -1,12 +1,11 @@
+import { Card, EmptyState, Space, Text } from '@korzun/design/component';
+import { Button, ConfirmModal } from '@korzun/design/control';
 import { useState } from 'react';
 
-import { Button, ConfirmModal } from '~/control';
 import type { Storage } from '~/lib/dashboard';
 import { formatBytes } from '~/lib/format';
 
-import { Card } from '../card';
-import { EmptyState } from '../empty-state';
-import { useStyle } from './style';
+import { Stat } from '../stat';
 
 export type StorageCardProps = {
   /** Undefined while loading. */
@@ -17,7 +16,6 @@ export type StorageCardProps = {
 };
 
 export const StorageCard = ({ storage, failed = false, onPurge }: StorageCardProps) => {
-  const styles = useStyle();
   const [confirming, setConfirming] = useState(false);
   const [purging, setPurging] = useState(false);
 
@@ -37,21 +35,20 @@ export const StorageCard = ({ storage, failed = false, onPurge }: StorageCardPro
       ) : !storage ? (
         <EmptyState title="Loading…" />
       ) : (
-        <dl className={styles.list}>
-          <dt>Stored data</dt>
-          <dd>{formatBytes(storage.blobBytes)}</dd>
-          <dt>Files</dt>
-          <dd>{storage.blobCount}</dd>
-          <dt>Meetings</dt>
-          <dd>{storage.meetingCount}</dd>
-          <dt>Deleted, awaiting purge</dt>
-          <dd className={styles.purge}>
-            {deleted}
-            <Button disabled={deleted === 0} onClick={() => setConfirming(true)}>
-              Empty now
-            </Button>
-          </dd>
-        </dl>
+        <Space direction="vertical" gap="md">
+          <Stat label="Stored data" value={formatBytes(storage.blobBytes)} />
+          <Stat label="Files" value={storage.blobCount} />
+          <Stat label="Meetings" value={storage.meetingCount} />
+          <Space justify="between">
+            <Text tone="muted">Deleted, awaiting purge</Text>
+            <Space gap="lg">
+              <Text>{deleted}</Text>
+              <Button disabled={deleted === 0} onClick={() => setConfirming(true)}>
+                Empty now
+              </Button>
+            </Space>
+          </Space>
+        </Space>
       )}
       <ConfirmModal
         isOpen={confirming}

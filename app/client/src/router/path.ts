@@ -6,3 +6,6 @@ export const recover = () => pathInternal.recover();
 export const reset = () => pathInternal.reset();
 export const setup = () => pathInternal.setup();
 export const connect = () => pathInternal.connect();
+export const devices = () => pathInternal.devices();
+export const assistants = () => pathInternal.assistants();
+export const account = () => pathInternal.account();

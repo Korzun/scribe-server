@@ -1,12 +1,9 @@
-import cx from 'classnames';
+import { Card, CardRow, EmptyState, Space, Text } from '@korzun/design/component';
 
 import type { Job, JobsSummary } from '~/lib/dashboard';
 import { formatRelative } from '~/lib/format';
 
-import { Card } from '../card';
-import { CardRow } from '../card-row';
-import { EmptyState } from '../empty-state';
-import { useStyle } from './style';
+import { Stat } from '../stat';
 
 export type JobsCardProps = {
   /** Undefined while loading. */
@@ -32,48 +29,42 @@ export const outcomeLabel = (job: Job): string => {
  * more. The Macs do the work; this is only a view of what is waiting and
  * what came of it.
  */
-export const JobsCard = ({ jobs, failed = false, now }: JobsCardProps) => {
-  const styles = useStyle();
-
-  return (
-    <Card title="Reprocessing">
-      {failed ? (
-        <EmptyState title="Couldn't load" danger />
-      ) : !jobs ? (
-        <EmptyState title="Loading…" />
-      ) : (
-        <>
-          <dl className={styles.list}>
-            <dt>Waiting</dt>
-            <dd>{jobs.depth}</dd>
-            <dt>In progress</dt>
-            <dd>{jobs.leased}</dd>
-          </dl>
-          {jobs.recent.length === 0 ? (
-            <EmptyState title="No jobs finished yet." />
-          ) : (
-            <div className={styles.recent}>
-              {jobs.recent.map((job) => (
-                <CardRow key={job.id}>
-                  <div className={styles.row}>
-                    <div>
-                      <div
-                        className={cx(styles.outcome, { [styles.failed]: job.outcome !== 'ok' })}
-                      >
-                        {outcomeLabel(job)}
-                      </div>
-                      <div className={styles.meeting} title={job.meetingId}>
-                        {job.meetingId.slice(0, 8)}…
-                      </div>
-                    </div>
-                    <div className={styles.meta}>{formatRelative(job.finishedAt, now)}</div>
-                  </div>
-                </CardRow>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-    </Card>
-  );
-};
+export const JobsCard = ({ jobs, failed = false, now }: JobsCardProps) => (
+  <Card title="Reprocessing">
+    {failed ? (
+      <EmptyState title="Couldn't load" danger />
+    ) : !jobs ? (
+      <EmptyState title="Loading…" />
+    ) : (
+      <Space direction="vertical" gap="lg">
+        <Space direction="vertical" gap="md">
+          <Stat label="Waiting" value={jobs.depth} />
+          <Stat label="In progress" value={jobs.leased} />
+        </Space>
+        {jobs.recent.length === 0 ? (
+          <EmptyState title="No jobs finished yet." />
+        ) : (
+          <Space direction="vertical" gap="md">
+            {jobs.recent.map((job) => (
+              <CardRow key={job.id}>
+                <Space justify="between" gap="lg">
+                  <Space direction="vertical" gap="xxs">
+                    <Text weight="semibold" tone={job.outcome === 'ok' ? undefined : 'danger'}>
+                      {outcomeLabel(job)}
+                    </Text>
+                    <Text size="sm" tone="secondary" mono title={job.meetingId}>
+                      {job.meetingId.slice(0, 8)}…
+                    </Text>
+                  </Space>
+                  <Text size="sm" tone="faint">
+                    {formatRelative(job.finishedAt, now)}
+                  </Text>
+                </Space>
+              </CardRow>
+            ))}
+          </Space>
+        )}
+      </Space>
+    )}
+  </Card>
+);
