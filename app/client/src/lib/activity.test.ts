@@ -1,17 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  bySession,
-  dayHeading,
-  describeCall,
-  meetingLink,
-  openCall,
-  sessionHeading,
-  type Call,
-  type CallDetails,
-} from './activity';
+import { describeCall, meetingLink, openCall, type Call, type CallDetails } from './activity';
 import { toBase64 } from './bytes';
 import { assistantCallAad, seal } from './seal';
+import { bySession, dayHeading, sessionHeading } from './sessions';
 
 const library = { libraryId: 'lib', libraryKey: new Uint8Array(32).fill(7) };
 
@@ -151,8 +143,8 @@ describe('days', () => {
       id: String(i),
       at: base - m * minute,
     }));
-    const sessions = bySession(calls);
-    expect(sessions.map((s) => s.calls.map((c) => c.id))).toEqual([
+    const sessions = bySession(calls, (c) => c.id);
+    expect(sessions.map((s) => s.items.map((c) => c.id))).toEqual([
       ['0', '1', '2'],
       ['3', '4'],
     ]);
@@ -162,7 +154,7 @@ describe('days', () => {
   it('a session heading names the day and its span', () => {
     const start = new Date(2026, 11, 6, 14, 10).getTime();
     const end = new Date(2026, 11, 6, 14, 24).getTime();
-    const one = { key: 'a', start, end: start, calls: [] };
+    const one = { key: 'a', start, end: start, items: [] };
     expect(sessionHeading({ ...one, end }, now, 'en-GB')).toBe('Today, 14:10 – 14:24');
     expect(sessionHeading(one, now, 'en-GB')).toBe('Today, 14:10');
   });

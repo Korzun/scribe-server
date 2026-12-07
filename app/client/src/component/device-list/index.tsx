@@ -1,72 +1,36 @@
-import { EmptyState } from '@korzun/design/component';
-import { ConfirmModal } from '@korzun/design/control';
-import { useState } from 'react';
+import { EmptyState, Space } from '@korzun/design/component';
 
 import type { Device } from '~/lib/dashboard';
 
-import { DeviceCard } from '../device-card';
+import { DeviceRow } from '../device-row';
 
 export type DeviceListProps = {
   /** Undefined while loading. */
   devices?: Device[];
   failed?: boolean;
   now: number;
-  onRename: (id: string, name: string) => Promise<boolean>;
-  /** Resolves when the revoke request finished (successfully or not). */
-  onRevoke: (id: string) => Promise<void>;
 };
 
-export const DeviceList = ({
-  devices,
-  failed = false,
-  now,
-  onRename,
-  onRevoke,
-}: DeviceListProps) => {
-  const [revoking, setRevoking] = useState<Device | null>(null);
-  const [busy, setBusy] = useState(false);
+/** Active Macs first, most recently seen first; revoked ones after, most recent first. */
+const ordered = (devices: Device[]) => {
+  const seen = (d: Device) => d.lastSeenAt ?? d.createdAt;
+  const active = devices.filter((d) => d.revokedAt === null).sort((a, b) => seen(b) - seen(a));
+  const revoked = devices
+    .filter((d) => d.revokedAt !== null)
+    .sort((a, b) => (b.revokedAt ?? 0) - (a.revokedAt ?? 0));
+  return [...active, ...revoked];
+};
 
-  const confirm = async () => {
-    if (!revoking) return;
-    setBusy(true);
-    await onRevoke(revoking.id);
-    setBusy(false);
-    setRevoking(null);
-  };
-
+/** The enrolled Macs, as link rows on the page, one list. */
+export const DeviceList = ({ devices, failed = false, now }: DeviceListProps) => {
+  if (failed) return <EmptyState title="Couldn't load" danger />;
+  if (!devices) return <EmptyState title="Loading…" />;
+  if (devices.length === 0) return <EmptyState title="No Macs enrolled yet." />;
   return (
-    <>
-      {failed ? (
-        <EmptyState title="Couldn't load" danger />
-      ) : !devices ? (
-        <EmptyState title="Loading…" />
-      ) : devices.length === 0 ? (
-        <EmptyState title="No Macs enrolled yet." />
-      ) : (
-        <>
-          {devices.map((device) => (
-            <DeviceCard
-              key={device.id}
-              device={device}
-              now={now}
-              onRename={onRename}
-              onRevoke={setRevoking}
-            />
-          ))}
-        </>
-      )}
-      <ConfirmModal
-        isOpen={revoking !== null}
-        title="Revoke Mac"
-        confirmText="Revoke"
-        danger
-        loading={busy}
-        onCancel={() => setRevoking(null)}
-        onConfirm={() => void confirm()}
-      >
-        Revoke {revoking?.name}? That Mac can no longer reach the vault. Anything it already holds
-        stays readable to it.
-      </ConfirmModal>
-    </>
+    <Space direction="vertical" gap="sm">
+      {ordered(devices).map((device) => (
+        <DeviceRow key={device.id} device={device} now={now} />
+      ))}
+    </Space>
   );
 };

@@ -102,6 +102,40 @@ export async function loadMeetingList(
   return out;
 }
 
+/**
+ * Every live meeting's title by id, for naming meetings a log refers to.
+ * Manifests only, a page at a time; null when the vault could not be read.
+ */
+export async function loadMeetingTitles(
+  library: UnlockedLibrary
+): Promise<Map<string, string> | null> {
+  const titles = new Map<string, string>();
+  let after: string | null = null;
+  do {
+    const res: ApiResult<BatchPage> = await api<BatchPage>('/api/v1/meetings/blobs', {
+      method: 'POST',
+      body: JSON.stringify({ kinds: ['manifest'], ...(after ? { after } : {}) }),
+    });
+    if (!res.ok) return null;
+    await Promise.all(
+      res.body.meetings.map(async ({ id, blobs }) => {
+        const blob = blobs.find((b) => b.kind === 'manifest');
+        if (blob === undefined) return;
+        const manifest = await openJson<Manifest>(
+          library,
+          id,
+          'manifest',
+          blob.revision,
+          fromBase64(blob.data)
+        );
+        if (typeof manifest?.title === 'string') titles.set(id, manifest.title);
+      })
+    );
+    after = res.body.nextAfter;
+  } while (after !== null);
+  return titles;
+}
+
 /** The library's tag list, or Scribe's starter list before the owner has one. */
 export async function loadTagList(library: UnlockedLibrary): Promise<TagListFile> {
   const res = await apiBlob(`/api/v1/library/blobs/tag-list`);

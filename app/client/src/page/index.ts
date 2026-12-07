@@ -1,6 +1,7 @@
 export { AccountPage } from './account';
 export { AssistantPage } from './assistant';
 export { AssistantsPage } from './assistants';
+export { DevicePage } from './device';
 export { ConnectPage } from './connect';
 export { DevicesPage } from './devices';
 export { LoadingPage } from './loading';

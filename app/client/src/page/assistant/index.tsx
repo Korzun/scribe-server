@@ -1,36 +1,28 @@
 import { EmptyState, Heading, Page, Space, Spinner, Text } from '@korzun/design/component';
 import { Button } from '@korzun/design/control';
 import { useToast } from '@korzun/design/toast';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useParams } from 'react-router';
 
-import { AssistantCard, CallRow, RevokeAssistantModal, UnlockCard } from '~/component';
+import { AssistantCard, CallRow, ListEnd, RevokeAssistantModal, UnlockCard } from '~/component';
 import { RenameAssistantModal, RevokedInfoModal } from '~/control';
 import { useLoaded } from '~/hook/use-loaded';
+import { usePagedList, type ListPage } from '~/hook/use-paged-list';
 import {
-  bySession,
   loadAssistants,
   loadCalls,
   renameAssistant,
-  sessionHeading,
   type Assistant,
   type Call,
 } from '~/lib/activity';
 import { revokeGrant } from '~/lib/dashboard';
 import type { UnlockedLibrary } from '~/lib/library-unlock';
 import { recallSecretKey } from '~/lib/secret-key-store';
+import { bySession, sessionHeading } from '~/lib/sessions';
 import { useLibraryKey } from '~/provider/library-key';
 import { path } from '~/router';
 
 import { useStyle } from './style';
-
-type Log = {
-  calls: Call[];
-  /** Where the next, older page starts; null when there is none. */
-  next: string | null;
-  loading: boolean;
-  failed: boolean;
-};
 
 type CallLogProps = { library: UnlockedLibrary; clientId: string };
 
@@ -41,64 +33,18 @@ type CallLogProps = { library: UnlockedLibrary; clientId: string };
  */
 const CallLog = ({ library, clientId }: CallLogProps) => {
   const styles = useStyle();
-  const [log, setLog] = useState<Log>({ calls: [], next: null, loading: true, failed: false });
   // One clock for the headings, read once: "Today" stays today while the page is open.
   const [now] = useState(() => new Date());
-
-  const loadPage = useCallback(
-    async (before: string | null) => {
-      setLog((prev) => ({ ...prev, loading: true, failed: false }));
+  const fetchPage = useCallback(
+    async (before: string | null): Promise<ListPage<Call, string> | null> => {
       const res = await loadCalls(library, clientId, before);
-      setLog((prev) =>
-        res.ok
-          ? {
-              calls: before === null ? res.body.calls : [...prev.calls, ...res.body.calls],
-              next: res.body.nextCursor,
-              loading: false,
-              failed: false,
-            }
-          : { ...prev, loading: false, failed: true }
-      );
+      return res.ok ? { items: res.body.calls, next: res.body.nextCursor } : null;
     },
     [library, clientId]
   );
+  const log = usePagedList(fetchPage);
 
-  // The end of the list: when it comes within reach, the next older page loads.
-  const sentinel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const target = sentinel.current;
-    if (target === null || log.next === null || log.loading || log.failed) return;
-    if (typeof IntersectionObserver === 'undefined') return;
-    const next = log.next;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          observer.disconnect();
-          void loadPage(next);
-        }
-      },
-      { rootMargin: '400px' }
-    );
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [log.next, log.loading, log.failed, loadPage]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void loadCalls(library, clientId, null).then((res) => {
-      if (cancelled) return;
-      setLog(
-        res.ok
-          ? { calls: res.body.calls, next: res.body.nextCursor, loading: false, failed: false }
-          : { calls: [], next: null, loading: false, failed: true }
-      );
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [library, clientId]);
-
-  if (log.calls.length === 0) {
+  if (log.items.length === 0) {
     if (log.loading) {
       return (
         <Space justify="center">
@@ -112,30 +58,23 @@ const CallLog = ({ library, clientId }: CallLogProps) => {
 
   return (
     <>
-      {bySession(log.calls).map((session) => (
+      {bySession(log.items, (call) => call.id).map((session) => (
         <Space key={session.key} direction="vertical" gap="sm">
           <Heading level={2} size="sm" className={styles.session}>
             {sessionHeading(session, now)}
           </Heading>
-          {session.calls.map((call) => (
+          {session.items.map((call) => (
             <CallRow key={call.id} call={call} />
           ))}
         </Space>
       ))}
-      {log.next !== null && (
-        <div ref={sentinel}>
-          <Space justify="center">
-            {log.failed ? (
-              <Space direction="vertical" align="center" gap="sm">
-                <Text tone="danger">Couldn't load older activity</Text>
-                <Button onClick={() => void loadPage(log.next)}>Try again</Button>
-              </Space>
-            ) : (
-              log.loading && <Spinner label="Loading older activity" />
-            )}
-          </Space>
-        </div>
-      )}
+      <ListEnd
+        hasMore={log.next !== null}
+        loading={log.loading}
+        failed={log.failed}
+        onLoadMore={log.loadMore}
+        what="older activity"
+      />
     </>
   );
 };
@@ -238,9 +177,12 @@ export const AssistantPage = () => {
       )}
       <RevokedInfoModal
         open={explaining && assistant !== undefined}
-        name={assistant?.clientName ?? ''}
         onClose={() => setExplaining(false)}
-      />
+      >
+        {assistant?.clientName} can no longer read your meetings: its access was revoked, and its
+        tokens stopped working at once. Its activity stays here for 90 days. To use it again,
+        connect it from the assistant and approve it here.
+      </RevokedInfoModal>
       <RenameAssistantModal
         open={renaming && assistant !== undefined}
         name={assistant?.clientName ?? ''}

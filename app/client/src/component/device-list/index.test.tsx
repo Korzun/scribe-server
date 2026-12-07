@@ -1,6 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
 import type { Device } from '~/lib/dashboard';
 import { renderWithProviders } from '~/test-utils';
@@ -8,56 +7,46 @@ import { renderWithProviders } from '~/test-utils';
 import { DeviceList } from './index';
 
 const NOW = 1_800_000_000_000;
-const mac = (id: string, name: string, revokedAt: number | null = null): Device => ({
+const mac = (id: string, name: string, over: Partial<Device> = {}): Device => ({
   id,
   name,
   createdAt: NOW - 1e9,
-  lastSeenAt: null,
-  revokedAt,
+  lastSeenAt: NOW - 3600_000,
+  revokedAt: null,
   isCurrent: false,
+  changesThisWeek: 2,
+  changesIn90Days: 10,
+  ...over,
 });
 
-const setup = (devices: Device[] | undefined, failed = false) => {
-  const onRevoke = vi.fn(async () => undefined);
-  const onRename = vi.fn(async () => true);
-  renderWithProviders(
-    <DeviceList
-      devices={devices}
-      failed={failed}
-      now={NOW}
-      onRename={onRename}
-      onRevoke={onRevoke}
-    />
-  );
-  return { onRevoke, onRename };
-};
-
 describe('DeviceList', () => {
-  it('shows the empty state', () => {
-    setup([]);
+  it('links each Mac to its page: active ones first by last seen, then revoked ones', () => {
+    renderWithProviders(
+      <DeviceList
+        now={NOW}
+        devices={[
+          mac('a', 'Old Mac', { revokedAt: NOW - 1e8 }),
+          mac('b', 'Home Mac', { lastSeenAt: NOW - 2 * 86_400_000 }),
+          mac('c', 'Work Mac'),
+        ]}
+      />
+    );
+    const links = screen.getAllByRole('link', { name: /^Open / });
+    expect(links.map((l) => l.getAttribute('aria-label'))).toEqual([
+      'Open Work Mac',
+      'Open Home Mac',
+      'Open Old Mac',
+    ]);
+    expect(links[0]).toHaveAttribute('href', '/devices/c');
+    expect(screen.getAllByText('Revoked')).toHaveLength(1);
+    expect(screen.getAllByText(/2 changes this week/)).toHaveLength(2);
+  });
+
+  it('shows the empty state, and the inline error when the load failed', () => {
+    const { rerender } = renderWithProviders(<DeviceList now={NOW} devices={[]} />);
     expect(screen.getByText('No Macs enrolled yet.')).toBeInTheDocument();
-  });
-
-  it('shows the inline error when the load failed', () => {
-    setup(undefined, true);
+    rerender(<DeviceList now={NOW} failed />);
     expect(screen.getByText("Couldn't load")).toBeInTheDocument();
-  });
-
-  it('cancelling the revoke confirmation sends nothing', async () => {
-    const user = userEvent.setup();
-    const { onRevoke } = setup([mac('d1', 'Work Mac')]);
-    await user.click(screen.getByRole('button', { name: 'Revoke Work Mac' }));
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
-    expect(onRevoke).not.toHaveBeenCalled();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
-  it('confirming revokes that device and closes the dialog', async () => {
-    const user = userEvent.setup();
-    const { onRevoke } = setup([mac('d1', 'Work Mac'), mac('d2', 'Home Mac')]);
-    await user.click(screen.getByRole('button', { name: 'Revoke Home Mac' }));
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }));
-    await waitFor(() => expect(onRevoke).toHaveBeenCalledWith('d2'));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(within(document.body).queryByRole('link')).not.toBeInTheDocument();
   });
 });

@@ -155,6 +155,8 @@ model Change {
   deviceId  String? @map("device_id")
   at        Float
 
+  // A Mac's activity page reads its own rows over the last 90 days.
+  @@index([deviceId, at])
   @@map("changes")
 }
 
@@ -268,19 +270,22 @@ model McpToken {
 // leases it has had. `requestedBy` is `device:<id>` or `session` today and
 // leaves room for `grant:<id>` should an assistant ever be allowed to ask.
 model Job {
-  id             String  @id
-  meetingId      String  @map("meeting_id")
-  reason         String
-  requestedBy    String  @map("requested_by")
-  status         String
-  attempts       Int     @default(0)
-  leaseDeviceId  String? @map("lease_device_id")
-  leaseExpiresAt Float?  @map("lease_expires_at")
-  createdAt      Float   @map("created_at")
-  startedAt      Float?  @map("started_at")
-  finishedAt     Float?  @map("finished_at")
-  outcome        String?
-  note           String?
+  id                 String  @id
+  meetingId          String  @map("meeting_id")
+  reason             String
+  requestedBy        String  @map("requested_by")
+  status             String
+  attempts           Int     @default(0)
+  leaseDeviceId      String? @map("lease_device_id")
+  leaseExpiresAt     Float?  @map("lease_expires_at")
+  createdAt          Float   @map("created_at")
+  startedAt          Float?  @map("started_at")
+  finishedAt         Float?  @map("finished_at")
+  /// The Mac that held the job when it finished or lapsed: the lease is cleared then, and a
+  /// Mac's activity page still says it ran the job.
+  finishedByDeviceId String? @map("finished_by_device_id")
+  outcome            String?
+  note               String?
 
   @@index([status, createdAt])
   @@index([meetingId])

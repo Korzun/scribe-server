@@ -17,6 +17,10 @@ export const setup = () => '/setup';
 export const connect = () => '/connect';
 /** The Macs enrolled in the library. */
 export const devices = () => '/devices';
+/** One Mac: its card and activity log. */
+export const device = (id: string) => `/devices/${encodeURIComponent(id)}`;
+/** The route pattern for `device`. */
+export const devicePattern = () => '/devices/:id';
 /** The AI assistants connected through MCP. */
 export const assistants = () => '/assistants';
 /** One assistant's activity log. */

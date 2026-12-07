@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { STARTER_TAG_LIST } from './artifacts';
 import { toBase64 } from './bytes';
-import { loadMeeting, loadMeetingList, loadTagList } from './library';
+import { loadMeeting, loadMeetingList, loadMeetingTitles, loadTagList } from './library';
 import { blobAad, seal } from './seal';
 
 const library = { libraryId: 'lib', libraryKey: new Uint8Array(32).fill(3) };
@@ -179,5 +179,45 @@ describe('a malformed manifest', () => {
         nextAfter: null,
       });
     expect(await loadMeetingList(library)).toEqual([]);
+  });
+});
+
+describe('loadMeetingTitles', () => {
+  it('maps every page of manifests to titles, asking for manifests only', async () => {
+    const bodies: unknown[] = [];
+    const page = async (id: string, title: string, nextAfter: string | null) => ({
+      meetings: [
+        {
+          id,
+          blobs: [
+            {
+              kind: 'manifest',
+              revision: 1,
+              data: toBase64(await sealFor(id, 'manifest', 1, manifest(id, title))),
+            },
+          ],
+        },
+      ],
+      nextAfter,
+    });
+    const pages = [await page('m1', 'One', 'm1'), await page('m2', 'Two', null)];
+    routes['/api/v1/meetings/blobs'] = (init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return json(200, pages.shift());
+    };
+
+    const titles = await loadMeetingTitles(library);
+    expect(titles).toEqual(
+      new Map([
+        ['m1', 'One'],
+        ['m2', 'Two'],
+      ])
+    );
+    expect(bodies).toEqual([{ kinds: ['manifest'] }, { kinds: ['manifest'], after: 'm1' }]);
+  });
+
+  it('is null when the vault cannot be read', async () => {
+    routes['/api/v1/meetings/blobs'] = () => json(500, {});
+    expect(await loadMeetingTitles(library)).toBeNull();
   });
 });

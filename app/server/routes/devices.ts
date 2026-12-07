@@ -7,6 +7,13 @@ import { beginAttempt, type LoginGuard } from '../middleware/login-guard';
 import { ownerAuth } from '../middleware/owner-auth';
 import { createIpRateLimit } from '../middleware/rate-limit';
 import { issueDeviceToken } from '../services/device';
+import {
+  countDeviceChanges,
+  DEFAULT_ACTIVITY_LIMIT,
+  listDeviceActivity,
+  MAX_ACTIVITY_LIMIT,
+  pruneRevokedDevices,
+} from '../services/device-activity';
 import { getLibrary, verifyOwner } from '../services/library';
 import type { JwtSecret } from '../services/token';
 import type { AppConfig } from '../types';
@@ -103,7 +110,12 @@ export function createDevicesRouter({
 
   router.get('/devices', auth, async (req, res, next) => {
     try {
-      const rows = await prisma.device.findMany({ orderBy: { createdAt: 'asc' } });
+      const at = now();
+      await pruneRevokedDevices(prisma, at);
+      const [rows, counts] = await Promise.all([
+        prisma.device.findMany({ orderBy: { createdAt: 'asc' } }),
+        countDeviceChanges(prisma, at),
+      ]);
       // A session caller has no device id, so no row is "current".
       const currentId = req.owner?.via === 'device' ? req.owner.deviceId : null;
       res.json({
@@ -114,8 +126,39 @@ export function createDevicesRouter({
           lastSeenAt: d.lastSeenAt,
           revokedAt: d.revokedAt,
           isCurrent: d.id === currentId,
+          changesThisWeek: counts.get(d.id)?.week ?? 0,
+          changesIn90Days: counts.get(d.id)?.ninety ?? 0,
         })),
       });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // A Mac's writes over the last 90 days, newest first, a page at a time
+  // (device activity design §2). Ids and sizes only: the browser names them.
+  router.get('/devices/:id/activity', auth, async (req, res, next) => {
+    try {
+      const before = parsePositiveInt(req.query.before);
+      const limit =
+        req.query.limit === undefined ? DEFAULT_ACTIVITY_LIMIT : parsePositiveInt(req.query.limit);
+      if (before === undefined || limit === undefined || limit === null) {
+        res.status(400).json({ error: 'Invalid request' });
+        return;
+      }
+      const id = String(req.params.id);
+      if ((await prisma.device.findUnique({ where: { id }, select: { id: true } })) === null) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      res.json(
+        await listDeviceActivity(prisma, {
+          deviceId: id,
+          before,
+          limit: Math.min(limit, MAX_ACTIVITY_LIMIT),
+          now: now(),
+        })
+      );
     } catch (err) {
       next(err);
     }
@@ -167,4 +210,12 @@ export function createDevicesRouter({
   });
 
   return router;
+}
+
+/** A positive integer query value: null when absent, undefined when malformed. */
+function parsePositiveInt(raw: unknown): number | null | undefined {
+  if (raw === undefined) return null;
+  if (typeof raw !== 'string' || !/^\d{1,15}$/.test(raw)) return undefined;
+  const n = Number(raw);
+  return n < 1 ? undefined : n;
 }

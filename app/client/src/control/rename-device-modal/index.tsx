@@ -14,7 +14,7 @@ export type RenameDeviceModalProps = {
 };
 
 /**
- * Renames a Mac: one Name field, Cancel and Save. An empty or unchanged name
+ * Renames a Mac: one Name field, Cancel and Rename. An empty or unchanged name
  * closes without a request, and a failed save keeps the dialog open.
  */
 export const RenameDeviceModal = (props: RenameDeviceModalProps) => {
@@ -42,7 +42,7 @@ const RenameDeviceDialog = ({ open, name, onClose, onRename }: RenameDeviceModal
       onClose={onClose}
       canDismiss={!pending}
       title="Rename Mac"
-      // One per card: a closed dialog renders no field, so each Mac's Name field exists only while its dialog is open.
+      // A closed dialog renders no field: the Name field exists only while it is open.
       keepMounted={false}
       footer={
         <>
@@ -50,7 +50,7 @@ const RenameDeviceDialog = ({ open, name, onClose, onRename }: RenameDeviceModal
             Cancel
           </Button>
           <Button type="primary" submit form={formId} loading={pending}>
-            Save
+            Rename
           </Button>
         </>
       }
@@ -58,9 +58,10 @@ const RenameDeviceDialog = ({ open, name, onClose, onRename }: RenameDeviceModal
       <form id={formId} onSubmit={submit}>
         <TextInput
           name="device-name"
-          label="Name"
+          ariaLabel="Name"
+          layout="vertical"
           value={draft}
-          maxLength={80}
+          maxLength={64}
           autoComplete="off"
           onChange={setDraft}
         />
