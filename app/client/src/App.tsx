@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 
 import { buildProvidersTree } from './provider';
 import { AuthProvider } from './provider/auth';
+import { LibraryKeyProvider } from './provider/library-key';
 import { AppRouter } from './router/';
 
 // Tabs read "Devices · Scribe"; a page with no title reads "Scribe".
@@ -19,6 +20,7 @@ const ProvidersTree = buildProvidersTree([
   [ThemeProvider],
   [DocumentTitle],
   [AuthProvider],
+  [LibraryKeyProvider],
   [ToastProvider],
 ]);
 

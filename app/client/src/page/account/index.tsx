@@ -2,7 +2,7 @@ import { Page } from '@korzun/design/component';
 import { Button } from '@korzun/design/control';
 import { useState } from 'react';
 
-import { ChangePasswordCard, RecoveryCodesCard, SecretKeyCard } from '~/component';
+import { ChangePasswordCard, LibraryLockCard, RecoveryCodesCard, SecretKeyCard } from '~/component';
 import { useLoaded } from '~/hook/use-loaded';
 import { loadLibrary } from '~/lib/dashboard';
 import { forgetSecretKey, recallSecretKey } from '~/lib/secret-key-store';
@@ -28,6 +28,7 @@ export const AccountPage = () => {
 
   return (
     <Page documentTitle="Account" bottomNav>
+      <LibraryLockCard />
       <ChangePasswordCard remembered={remembered} />
       <RecoveryCodesCard
         remaining={library.value?.recoveryCodesRemaining}

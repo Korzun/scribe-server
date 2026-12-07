@@ -1,9 +1,11 @@
 export { AssistantCard } from './assistant-card';
 export { AssistantList } from './assistant-list';
 export { ChangePasswordCard } from './change-password-card';
-export { DeviceList } from './device-list';
 export { DeviceCard } from './device-card';
+export { DeviceList } from './device-list';
 export { JobsCard } from './jobs-card';
+export { LibraryLockCard } from './library-lock-card';
 export { RecoveryCodesCard } from './recovery-codes-card';
 export { SecretKeyCard } from './secret-key-card';
 export { StorageCard } from './storage-card';
+export { UnlockCard } from './unlock-card';
