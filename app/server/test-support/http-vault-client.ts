@@ -381,6 +381,19 @@ export class HttpVaultClient {
     return this.authed('DELETE', `/api/v1/devices/${id}`, token);
   }
 
+  /** GET /devices/:id/activity: one Mac's writes over the last 90 days, newest first. */
+  async deviceActivity(
+    token: string,
+    id: string,
+    query: { before?: number | string; limit?: number | string } = {}
+  ): Promise<ClientResponse> {
+    const params = new URLSearchParams();
+    if (query.before !== undefined) params.set('before', String(query.before));
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    const qs = params.size > 0 ? `?${params}` : '';
+    return this.authed('GET', `/api/v1/devices/${encodeURIComponent(id)}/activity${qs}`, token);
+  }
+
   /** GET /library: the owner's view of the library's public material. */
   async libraryInfo(token: string): Promise<ClientResponse> {
     return this.authed('GET', '/api/v1/library', token);

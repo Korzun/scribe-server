@@ -75,7 +75,8 @@ scope for now (§6).
   lapses, alongside clearing the lease as today.
 - **`GET /api/v1/devices`** adds `changesThisWeek` and `changesIn90Days` for each Mac (counts of
   its change rows), and drops Macs revoked more than 90 days ago.
-- **Pruning:** the daily sweep deletes `Device` rows revoked more than 90 days ago. Their
+- **Pruning:** reading the device list deletes `Device` rows revoked more than 90 days ago (the
+  vault has no daily job; browser sessions are swept the same way). Their
   `changes` rows stay: the change log belongs to sync, and `deviceId` has no foreign key.
 - One migration, `0008_device_activity`: the index and the job column.
 
