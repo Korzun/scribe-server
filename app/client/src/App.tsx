@@ -7,6 +7,7 @@ import { buildProvidersTree } from './provider';
 import { AuthProvider } from './provider/auth';
 import { LibraryKeyProvider } from './provider/library-key';
 import { AppRouter } from './router/';
+import { scribeTheme } from './theme';
 
 // Tabs read "Devices · Scribe"; a page with no title reads "Scribe".
 const DocumentTitle = ({ children }: { children: ReactNode }) => (
@@ -17,7 +18,7 @@ const DocumentTitle = ({ children }: { children: ReactNode }) => (
 // nests each subsequent entry inside the previous one. Scribe has one owner,
 // so the appearance choice is saved for the device (no `identity`).
 const ProvidersTree = buildProvidersTree([
-  [ThemeProvider],
+  [ThemeProvider, { extend: scribeTheme }],
   [DocumentTitle],
   [AuthProvider],
   [LibraryKeyProvider],

@@ -4,6 +4,7 @@ export { ConnectPage } from './connect';
 export { DevicesPage } from './devices';
 export { LoadingPage } from './loading';
 export { LoginPage } from './login';
+export { MeetingsPage } from './meetings';
 export { RecoverPage } from './recover';
 export { ResetPage } from './reset';
 export { SetupPage } from './setup';

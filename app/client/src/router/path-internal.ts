@@ -1,4 +1,11 @@
+/** Meetings, the landing page. */
 export const home = () => '/';
+/** One meeting: its header, timeline and transcript. */
+export const meeting = (id: string) => `/meetings/${encodeURIComponent(id)}`;
+/** The route pattern for `meeting`. */
+export const meetingPattern = () => '/meetings/:id';
+/** What the vault holds, and the reprocessing queue. */
+export const storage = () => '/storage';
 export const login = () => '/login';
 /** Forgot password: sign in with a recovery code and choose a new password (Task 13). */
 export const recover = () => '/recover';

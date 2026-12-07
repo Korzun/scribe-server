@@ -12,6 +12,7 @@ import {
   Context as LibraryKeyContext,
   type LibraryKeyContext as LibraryKeyContextType,
 } from './provider/library-key/context';
+import { scribeTheme } from './theme';
 
 interface RenderWithProvidersOptions extends Omit<RenderOptions, 'wrapper'> {
   /** Overrides for the auth context; signed out and settled by default. */
@@ -48,7 +49,7 @@ export function renderWithProviders(
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <MemoryRouter initialEntries={initialEntries}>
-        <ThemeProvider>
+        <ThemeProvider extend={scribeTheme}>
           <ToastProvider>
             <AuthContext.Provider value={authState}>
               <LibraryKeyContext.Provider value={keyState}>{children}</LibraryKeyContext.Provider>
