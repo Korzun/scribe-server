@@ -10,9 +10,12 @@ import { assistantCallAad, open } from './seal';
 
 export type Assistant = {
   clientId: string;
+  /** The owner's rename, or else the name it registered with. */
   clientName: string;
+  /** The name it registered with; a rename leaves it. */
+  registeredName: string;
   clientUri: string | null;
-  /** The live grant, or null once disconnected. */
+  /** The live grant, or null once revoked. */
   grantId: string | null;
   connectedAt: number | null;
   lastUsedAt: number | null;
@@ -57,6 +60,13 @@ export type CallDetails = {
 export type Call = Omit<SealedCall, 'details'> & { details: CallDetails | null };
 
 export const loadAssistants = () => api<{ assistants: Assistant[] }>('/api/v1/mcp/assistants');
+
+/** Renames an assistant; a blank name goes back to the one it registered with. */
+export const renameAssistant = (clientId: string, name: string) =>
+  api<{ clientId: string; name: string | null }>(
+    `/api/v1/mcp/assistants/${encodeURIComponent(clientId)}`,
+    { method: 'PATCH', body: JSON.stringify({ name }) }
+  );
 
 /** The longest page the vault serves; the page asks for this much at a time. */
 export const CALLS_PAGE = 100;
@@ -232,14 +242,44 @@ export function dayHeading(at: number, now: Date, locale?: string): string {
   });
 }
 
-/** Newest-first calls in one group per calendar day, keeping their order. */
-export function byDay(calls: Call[]): Array<{ key: number; calls: Call[] }> {
-  const days: Array<{ key: number; calls: Call[] }> = [];
+/**
+ * The longest quiet stretch inside one session. MCP gives the vault no
+ * conversation id (it runs without sessions, and an assistant reuses one token
+ * across conversations), so a session is a run of calls with no gap longer
+ * than this between them.
+ */
+export const SESSION_GAP_MS = 15 * 60 * 1000;
+
+export type Session = {
+  /** Its newest call's id: stable as older pages load in under it. */
+  key: string;
+  start: number;
+  end: number;
+  /** Newest first, as the page lists them. */
+  calls: Call[];
+};
+
+/** Newest-first calls in one group per session, keeping their order. */
+export function bySession(calls: Call[], gapMs: number = SESSION_GAP_MS): Session[] {
+  const sessions: Session[] = [];
   for (const call of calls) {
-    const key = startOfDay(new Date(call.at)).getTime();
-    const last = days[days.length - 1];
-    if (last !== undefined && last.key === key) last.calls.push(call);
-    else days.push({ key, calls: [call] });
+    const last = sessions[sessions.length - 1];
+    if (last !== undefined && last.start - call.at <= gapMs) {
+      last.calls.push(call);
+      last.start = call.at;
+    } else {
+      sessions.push({ key: call.id, start: call.at, end: call.at, calls: [call] });
+    }
   }
-  return days;
+  return sessions;
+}
+
+/** "Today, 2:10 – 2:24 PM", or one time for a session of an instant. */
+export function sessionHeading(session: Session, now: Date, locale?: string): string {
+  const time = (at: number) =>
+    new Date(at).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  const day = dayHeading(session.start, now, locale);
+  const from = time(session.start);
+  const to = time(session.end);
+  return from === to ? `${day}, ${from}` : `${day}, ${from} – ${to}`;
 }

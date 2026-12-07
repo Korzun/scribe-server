@@ -233,9 +233,12 @@ export const toolColumn = (name: string): string => (SERVED_TOOLS.has(name) ? na
 
 export type AssistantSummary = {
   clientId: string;
+  /** What the owner calls it: their rename, or else the name it registered with. */
   clientName: string;
+  /** The name it registered with, which a rename does not change. */
+  registeredName: string;
   clientUri: string | null;
-  /** The live grant, or null once disconnected. */
+  /** The live grant, or null once revoked. */
   grantId: string | null;
   connectedAt: number | null;
   lastUsedAt: number | null;
@@ -275,13 +278,23 @@ export async function listAssistants(
   const ids = [...new Set([...grants.map((g) => g.clientId), ...totals.map((t) => t.clientId)])];
   const clients = await prisma.mcpClient.findMany({
     where: { clientId: { in: ids } },
-    select: { clientId: true, metadata: true },
+    select: { clientId: true, metadata: true, name: true },
   });
   const display = (clientId: string) => {
     const row = clients.find((c) => c.clientId === clientId);
-    return row === undefined
-      ? { clientName: 'Unknown assistant', clientUri: null }
-      : clientDisplay(row.metadata);
+    if (row === undefined) {
+      return {
+        clientName: 'Unknown assistant',
+        registeredName: 'Unknown assistant',
+        clientUri: null,
+      };
+    }
+    const registered = clientDisplay(row.metadata);
+    return {
+      clientName: row.name ?? registered.clientName,
+      registeredName: registered.clientName,
+      clientUri: registered.clientUri,
+    };
   };
   const summary = (
     clientId: string
@@ -361,4 +374,18 @@ export async function listCalls(
     })),
     nextCursor: rows.length > limit && last !== undefined ? `${last.at}:${last.id}` : null,
   };
+}
+
+/**
+ * Rename: the owner's own name for an assistant, shown in place of the one it
+ * registered with. Blank goes back to the registered name. False when the
+ * vault has no such assistant.
+ */
+export async function renameAssistant(
+  prisma: PrismaClient,
+  clientId: string,
+  name: string | null
+): Promise<boolean> {
+  const { count } = await prisma.mcpClient.updateMany({ where: { clientId }, data: { name } });
+  return count > 0;
 }

@@ -45,6 +45,7 @@ export const assistants = () => [
   {
     clientId: 'c1',
     clientName: 'Claude',
+    registeredName: 'Claude',
     clientUri: 'https://claude.ai',
     grantId: 'g1',
     connectedAt: NOW - 2e9,

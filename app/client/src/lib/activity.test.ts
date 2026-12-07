@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  byDay,
+  bySession,
   dayHeading,
   describeCall,
   meetingLink,
   openCall,
+  sessionHeading,
   type Call,
   type CallDetails,
 } from './activity';
@@ -142,13 +143,28 @@ describe('days', () => {
     expect(dayHeading(at(2025, 10, 29), now, 'en-GB')).toBe('29 November 2025');
   });
 
-  it('groups newest-first calls by calendar day, in order', () => {
-    const calls = [at(2026, 11, 6, 14), at(2026, 11, 6, 9), at(2026, 11, 4, 20)].map((t, i) => ({
+  it('groups newest-first calls into sessions split by a quiet quarter hour', () => {
+    const minute = 60_000;
+    const base = at(2026, 11, 6, 14);
+    const calls = [0, 5, 18, 40, 41].map((m, i) => ({
       ...call('get_meeting', {}),
       id: String(i),
-      at: t,
+      at: base - m * minute,
     }));
-    expect(byDay(calls).map((d) => d.calls.map((c) => c.id))).toEqual([['0', '1'], ['2']]);
+    const sessions = bySession(calls);
+    expect(sessions.map((s) => s.calls.map((c) => c.id))).toEqual([
+      ['0', '1', '2'],
+      ['3', '4'],
+    ]);
+    expect(sessions[0]).toMatchObject({ key: '0', start: base - 18 * minute, end: base });
+  });
+
+  it('a session heading names the day and its span', () => {
+    const start = new Date(2026, 11, 6, 14, 10).getTime();
+    const end = new Date(2026, 11, 6, 14, 24).getTime();
+    const one = { key: 'a', start, end: start, calls: [] };
+    expect(sessionHeading({ ...one, end }, now, 'en-GB')).toBe('Today, 14:10 – 14:24');
+    expect(sessionHeading(one, now, 'en-GB')).toBe('Today, 14:10');
   });
 
   it('a returned meeting links to its first hit line', () => {

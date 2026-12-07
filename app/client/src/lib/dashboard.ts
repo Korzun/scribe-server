@@ -74,7 +74,7 @@ export interface Status {
   mcp: boolean;
 }
 
-export const disconnectGrant = (id: string) =>
+export const revokeGrant = (id: string) =>
   api<undefined>(`/api/v1/mcp/grants/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 export const loadJobs = () => api<JobsSummary>('/api/v1/jobs');

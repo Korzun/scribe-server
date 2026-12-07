@@ -742,6 +742,13 @@ export class HttpVaultClient {
     return this.authed('GET', '/api/v1/mcp/assistants', token);
   }
 
+  /** PATCH /mcp/assistants/:clientId: the owner's name for it; blank restores the registered one. */
+  async renameMcpAssistant(token: string, clientId: string, name: string): Promise<ClientResponse> {
+    return this.authed('PATCH', `/api/v1/mcp/assistants/${encodeURIComponent(clientId)}`, token, {
+      json: { name },
+    });
+  }
+
   /** GET /mcp/assistants/:clientId/calls: one assistant's calls, newest first. */
   async mcpAssistantCalls(
     token: string,

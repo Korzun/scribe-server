@@ -1,24 +1,28 @@
-import { Card, EmptyState, Page, Space, Spinner, Text } from '@korzun/design/component';
+import { EmptyState, Heading, Page, Space, Spinner, Text } from '@korzun/design/component';
 import { Button } from '@korzun/design/control';
 import { useToast } from '@korzun/design/toast';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 
-import { AssistantCard, CallRow, DisconnectAssistantModal, UnlockCard } from '~/component';
+import { AssistantCard, CallRow, RevokeAssistantModal, UnlockCard } from '~/component';
+import { RenameAssistantModal, RevokedInfoModal } from '~/control';
 import { useLoaded } from '~/hook/use-loaded';
 import {
-  byDay,
-  dayHeading,
+  bySession,
   loadAssistants,
   loadCalls,
+  renameAssistant,
+  sessionHeading,
   type Assistant,
   type Call,
 } from '~/lib/activity';
-import { disconnectGrant } from '~/lib/dashboard';
+import { revokeGrant } from '~/lib/dashboard';
 import type { UnlockedLibrary } from '~/lib/library-unlock';
 import { recallSecretKey } from '~/lib/secret-key-store';
 import { useLibraryKey } from '~/provider/library-key';
 import { path } from '~/router';
+
+import { useStyle } from './style';
 
 type Log = {
   calls: Call[];
@@ -30,15 +34,20 @@ type Log = {
 
 type CallLogProps = { library: UnlockedLibrary; clientId: string };
 
-/** The calls, newest first, a card per day, a page at a time. */
+/**
+ * The calls, newest first, on the page under a heading per session. Older
+ * pages load as the end of the list scrolls near, with a spinner while one
+ * loads and Try again when one fails.
+ */
 const CallLog = ({ library, clientId }: CallLogProps) => {
+  const styles = useStyle();
   const [log, setLog] = useState<Log>({ calls: [], next: null, loading: true, failed: false });
   // One clock for the headings, read once: "Today" stays today while the page is open.
   const [now] = useState(() => new Date());
 
   const loadPage = useCallback(
     async (before: string | null) => {
-      setLog((prev) => ({ ...prev, loading: true }));
+      setLog((prev) => ({ ...prev, loading: true, failed: false }));
       const res = await loadCalls(library, clientId, before);
       setLog((prev) =>
         res.ok
@@ -53,6 +62,26 @@ const CallLog = ({ library, clientId }: CallLogProps) => {
     },
     [library, clientId]
   );
+
+  // The end of the list: when it comes within reach, the next older page loads.
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const target = sentinel.current;
+    if (target === null || log.next === null || log.loading || log.failed) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const next = log.next;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          void loadPage(next);
+        }
+      },
+      { rootMargin: '400px' }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [log.next, log.loading, log.failed, loadPage]);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,21 +112,29 @@ const CallLog = ({ library, clientId }: CallLogProps) => {
 
   return (
     <>
-      {byDay(log.calls).map((day) => (
-        <Card key={day.key} title={dayHeading(day.key, now)}>
-          <Space direction="vertical" gap="sm">
-            {day.calls.map((call) => (
-              <CallRow key={call.id} call={call} />
-            ))}
-          </Space>
-        </Card>
+      {bySession(log.calls).map((session) => (
+        <Space key={session.key} direction="vertical" gap="sm">
+          <Heading level={2} size="sm" className={styles.session}>
+            {sessionHeading(session, now)}
+          </Heading>
+          {session.calls.map((call) => (
+            <CallRow key={call.id} call={call} />
+          ))}
+        </Space>
       ))}
       {log.next !== null && (
-        <Space justify="center">
-          <Button loading={log.loading} onClick={() => void loadPage(log.next)}>
-            Show older
-          </Button>
-        </Space>
+        <div ref={sentinel}>
+          <Space justify="center">
+            {log.failed ? (
+              <Space direction="vertical" align="center" gap="sm">
+                <Text tone="danger">Couldn't load older activity</Text>
+                <Button onClick={() => void loadPage(log.next)}>Try again</Button>
+              </Space>
+            ) : (
+              log.loading && <Spinner label="Loading older activity" />
+            )}
+          </Space>
+        </div>
       )}
     </>
   );
@@ -114,22 +151,56 @@ export const AssistantPage = () => {
   const toast = useToast();
   const { state } = useLibraryKey();
   const [assistants, refresh] = useLoaded(loadAssistants, "Couldn't load the assistant");
-  const [disconnecting, setDisconnecting] = useState<Assistant | null>(null);
+  const [revoking, setRevoking] = useState<Assistant | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [explaining, setExplaining] = useState(false);
   const assistant = assistants.value?.assistants.find((a) => a.clientId === clientId);
 
-  const disconnect = async (grantId: string) => {
-    const result = await disconnectGrant(grantId);
-    if (!result.ok) toast("Couldn't disconnect the assistant", 'error');
+  const revoke = async (grantId: string) => {
+    const result = await revokeGrant(grantId);
+    if (!result.ok) toast("Couldn't revoke the assistant", 'error');
     await refresh();
   };
 
-  const calls = (n: number) => (n === 1 ? '1 call' : `${n} calls`);
+  const rename = async (name: string) => {
+    const result = await renameAssistant(clientId, name);
+    if (!result.ok) {
+      toast("Couldn't rename the assistant", 'error');
+      return false;
+    }
+    await refresh();
+    return true;
+  };
 
   return (
     <Page
       documentTitle={assistant?.clientName ?? 'Assistant'}
       back={path.assistants()}
       backLabel="Assistants"
+      headerActions={
+        assistant === undefined
+          ? undefined
+          : [
+              ...(assistant.grantId !== null
+                ? [
+                    {
+                      label: 'Revoke',
+                      danger: true,
+                      primary: true,
+                      onClick: () => setRevoking(assistant),
+                    },
+                  ]
+                : [
+                    {
+                      label: 'Revoked',
+                      warning: true,
+                      primary: true,
+                      onClick: () => setExplaining(true),
+                    },
+                  ]),
+              { label: 'Rename', onClick: () => setRenaming(true) },
+            ]
+      }
       bottomNav
     >
       {assistants.value === undefined ? (
@@ -143,7 +214,7 @@ export const AssistantPage = () => {
       ) : assistant === undefined ? (
         <EmptyState title="Assistant not found">
           <Space direction="vertical" gap="md" align="center">
-            <Text tone="muted">It may have been disconnected more than 90 days ago.</Text>
+            <Text tone="muted">It may have been revoked more than 90 days ago.</Text>
             <Button to={path.assistants()}>All assistants</Button>
           </Space>
         </EmptyState>
@@ -152,12 +223,8 @@ export const AssistantPage = () => {
           <AssistantCard
             assistant={assistant}
             now={assistants.loadedAt}
-            onDisconnect={setDisconnecting}
-            showActivity={false}
+            onRevokedInfo={() => setExplaining(true)}
           />
-          <Text size="sm" tone="muted">
-            {calls(assistant.callCount)} in the last 90 days
-          </Text>
           {state.status === 'checking' && (
             <Space justify="center">
               <Spinner />
@@ -169,10 +236,22 @@ export const AssistantPage = () => {
           {state.status === 'unlocked' && <CallLog library={state.library} clientId={clientId} />}
         </>
       )}
-      <DisconnectAssistantModal
-        assistant={disconnecting}
-        onConfirm={disconnect}
-        onClose={() => setDisconnecting(null)}
+      <RevokedInfoModal
+        open={explaining && assistant !== undefined}
+        name={assistant?.clientName ?? ''}
+        onClose={() => setExplaining(false)}
+      />
+      <RenameAssistantModal
+        open={renaming && assistant !== undefined}
+        name={assistant?.clientName ?? ''}
+        registeredName={assistant?.registeredName ?? ''}
+        onClose={() => setRenaming(false)}
+        onRename={rename}
+      />
+      <RevokeAssistantModal
+        assistant={revoking}
+        onConfirm={revoke}
+        onClose={() => setRevoking(null)}
       />
     </Page>
   );

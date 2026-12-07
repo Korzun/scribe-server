@@ -1,10 +1,8 @@
-import { EmptyState, Heading } from '@korzun/design/component';
-import { useState } from 'react';
+import { EmptyState, Space } from '@korzun/design/component';
 
 import type { Assistant } from '~/lib/activity';
 
-import { AssistantCard } from '../assistant-card';
-import { DisconnectAssistantModal } from '../disconnect-assistant-modal';
+import { AssistantRow } from '../assistant-row';
 
 export type AssistantListProps = {
   /** Undefined while loading. */
@@ -13,8 +11,6 @@ export type AssistantListProps = {
   /** Whether `/mcp` is served; false explains an empty list. Undefined while the status loads. */
   mcpEnabled?: boolean;
   now: number;
-  /** Resolves when the disconnect request finished (successfully or not). */
-  onDisconnect: (grantId: string) => Promise<void>;
 };
 
 export const MCP_OFF_HINT = 'Set PUBLIC_URL to an https origin to turn the MCP endpoint on.';
@@ -22,59 +18,35 @@ export const MCP_ON_HINT =
   'Add this vault’s /mcp address as a connector in your assistant; you approve it here.';
 
 /**
- * The AI assistants the owner has connected through MCP (spec §10), one card
- * each, then the disconnected ones whose activity is still kept.
+ * The AI assistants the owner has connected through MCP (spec §10), as one
+ * list of link rows on the page, as Bookplate lists books: the connected ones
+ * first, then the revoked ones whose activity is still kept, each marked
+ * Revoked. Each row opens the assistant's page, where its activity and Revoke are.
  */
 export const AssistantList = ({
   assistants,
   failed = false,
   mcpEnabled,
   now,
-  onDisconnect,
 }: AssistantListProps) => {
-  const [disconnecting, setDisconnecting] = useState<Assistant | null>(null);
-  const connected = assistants?.filter((a) => a.grantId !== null) ?? [];
-  const disconnected = assistants?.filter((a) => a.grantId === null) ?? [];
-
+  if (failed) return <EmptyState title="Couldn't load" danger />;
+  if (!assistants) return <EmptyState title="Loading…" />;
+  const connected = assistants.filter((a) => a.grantId !== null);
+  const revoked = assistants.filter((a) => a.grantId === null);
   return (
     <>
-      {failed ? (
-        <EmptyState title="Couldn't load" danger />
-      ) : !assistants ? (
-        <EmptyState title="Loading…" />
-      ) : (
-        <>
-          {connected.length === 0 ? (
-            <EmptyState title="No assistants connected.">
-              {mcpEnabled === false ? MCP_OFF_HINT : mcpEnabled === true ? MCP_ON_HINT : undefined}
-            </EmptyState>
-          ) : (
-            connected.map((assistant) => (
-              <AssistantCard
-                key={assistant.clientId}
-                assistant={assistant}
-                now={now}
-                onDisconnect={setDisconnecting}
-              />
-            ))
-          )}
-          {disconnected.length > 0 && (
-            <>
-              <Heading level={2} size="md">
-                Disconnected
-              </Heading>
-              {disconnected.map((assistant) => (
-                <AssistantCard key={assistant.clientId} assistant={assistant} now={now} />
-              ))}
-            </>
-          )}
-        </>
+      {connected.length === 0 && (
+        <EmptyState title="No assistants connected.">
+          {mcpEnabled === false ? MCP_OFF_HINT : mcpEnabled === true ? MCP_ON_HINT : undefined}
+        </EmptyState>
       )}
-      <DisconnectAssistantModal
-        assistant={disconnecting}
-        onConfirm={onDisconnect}
-        onClose={() => setDisconnecting(null)}
-      />
+      {assistants.length > 0 && (
+        <Space direction="vertical" gap="sm">
+          {[...connected, ...revoked].map((assistant) => (
+            <AssistantRow key={assistant.clientId} assistant={assistant} now={now} />
+          ))}
+        </Space>
+      )}
     </>
   );
 };

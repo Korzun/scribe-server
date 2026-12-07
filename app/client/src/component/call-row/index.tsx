@@ -1,6 +1,5 @@
-import { CardRow, Chip, MetaLine, Space, Text } from '@korzun/design/component';
-import { Button, TextLink } from '@korzun/design/control';
-import { useState } from 'react';
+import { Card, Chip, Divider, MetaLine, Space, Text } from '@korzun/design/component';
+import { TextLink } from '@korzun/design/control';
 
 import {
   describeCall,
@@ -37,61 +36,62 @@ const hasMore = (d: CallDetails) =>
   Object.keys(d.arguments).length > 0 || d.returned.length > 0 || d.error !== undefined;
 
 /**
- * One assistant call: its time, what it did in words, a Failed chip when it
- * did not succeed, and Details, which opens the exact arguments and the
- * meetings it got back, each a link to the meeting at its first hit.
+ * One assistant call as a collapsible card: what it did in words in the
+ * header, with a Failed chip when it did not succeed; opened, any error, the
+ * exact arguments and the meetings it got back (each a link to the meeting at
+ * its first hit), then when it ran, how long it took and how much it sent.
  */
 export const CallRow = ({ call }: CallRowProps) => {
   const styles = useStyle();
-  const [open, setOpen] = useState(false);
   const d = call.details;
   const time = new Date(call.at).toLocaleTimeString(undefined, {
     hour: 'numeric',
     minute: '2-digit',
   });
-  const sentence = describeCall(call);
+  const failed =
+    call.outcome !== 'ok' ? (
+      <Chip tone="danger" size="sm">
+        Failed
+      </Chip>
+    ) : undefined;
+  const meta = (
+    <Text size="sm" tone="faint">
+      <MetaLine
+        separator="·"
+        items={[
+          time,
+          `Took ${Math.round(call.durationMs)} ms`,
+          d?.bytes !== undefined && `Sent ${formatBytes(d.bytes)}`,
+        ]}
+      />
+    </Text>
+  );
 
   return (
-    <CardRow>
-      <Space justify="between" align="baseline" gap="md">
-        <Text size="sm" tone="muted" className={styles.time}>
-          {time}
-        </Text>
-        <Text className={styles.sentence} breakWords>
-          {sentence}
-        </Text>
-        {call.outcome !== 'ok' && (
-          <Chip tone="danger" size="sm">
-            Failed
-          </Chip>
-        )}
-        {d !== null && hasMore(d) && (
-          <Button
-            type="link"
-            ariaLabel={`${open ? 'Hide' : 'Show'} details of ${sentence}`}
-            onClick={() => setOpen(!open)}
-          >
-            {open ? 'Hide' : 'Details'}
-          </Button>
-        )}
-      </Space>
-      {open && d !== null && (
-        <Space direction="vertical" gap="sm" className={styles.details}>
-          {d.error !== undefined && (
-            <Text size="sm" tone="danger">
-              {d.error}
-            </Text>
-          )}
-          {call.outcome === 'failed' && (
-            <Text size="sm" tone="danger">
-              Something went wrong in the vault while answering.
-            </Text>
+    <Card isCollapsible title={describeCall(call)} headerAction={failed}>
+      {d === null || !hasMore(d) ? (
+        meta
+      ) : (
+        <Space direction="vertical" gap="sm">
+          {(d.error !== undefined || call.outcome === 'failed') && (
+            <Space direction="vertical" gap="xxs">
+              <Divider bleed={false} align="left">
+                Error
+              </Divider>
+              {d.error !== undefined && (
+                <Text size="sm" tone="danger">
+                  {d.error}
+                </Text>
+              )}
+              {call.outcome === 'failed' && (
+                <Text size="sm" tone="danger">
+                  Something went wrong in the vault while answering.
+                </Text>
+              )}
+            </Space>
           )}
           {Object.keys(d.arguments).length > 0 && (
             <Space direction="vertical" gap="xxs">
-              <Text size="sm" weight="medium">
-                Asked with
-              </Text>
               {Object.entries(d.arguments).map(([key, value]) => (
                 <Text key={key} size="sm" tone="secondary" breakWords>
                   <Text as="span" size="sm" mono>
@@ -104,9 +104,9 @@ export const CallRow = ({ call }: CallRowProps) => {
           )}
           {d.returned.length > 0 && (
             <Space direction="vertical" gap="xxs">
-              <Text size="sm" weight="medium">
+              <Divider bleed={false} align="left">
                 Got back
-              </Text>
+              </Divider>
               {d.returned.map((meeting) => {
                 const link = meetingLink(meeting);
                 const about = aboutMeeting(meeting, d);
@@ -132,17 +132,12 @@ export const CallRow = ({ call }: CallRowProps) => {
               )}
             </Space>
           )}
-          <Text size="sm" tone="faint">
-            <MetaLine
-              separator="·"
-              items={[
-                `Took ${Math.round(call.durationMs)} ms`,
-                d.bytes !== undefined && `Sent ${formatBytes(d.bytes)}`,
-              ]}
-            />
-          </Text>
+          <Space direction="vertical" gap="xl" className={styles.footer}>
+            <Divider bleed={false} compact />
+            {meta}
+          </Space>
         </Space>
       )}
-    </CardRow>
+    </Card>
   );
 };

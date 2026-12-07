@@ -195,6 +195,8 @@ model McpClient {
   clientSecretExpiresAt Float?     @map("client_secret_expires_at")
   lastGrantedAt         Float?     @map("last_granted_at")
   metadata              String
+  /// The owner's name for it (Rename on its page); the registered client_name when null.
+  name                  String?
   createdAt             Float      @map("created_at")
   grants                McpGrant[]
 

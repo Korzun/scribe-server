@@ -15,4 +15,5 @@ export { MeetingTimeline } from './meeting-timeline';
 export { SpeakerRoster } from './speaker-roster';
 export { TranscriptLine } from './transcript-line';
 export { CallRow } from './call-row';
-export { DisconnectAssistantModal } from './disconnect-assistant-modal';
+export { RevokeAssistantModal } from './revoke-assistant-modal';
+export { AssistantRow } from './assistant-row';

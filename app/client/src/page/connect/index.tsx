@@ -18,7 +18,7 @@ import { recallSecretKey, rememberSecretKey } from '~/lib/secret-key-store';
 export const INVALID_LINK = 'This connection link is invalid.';
 export const LEAD =
   'This assistant will be able to read your meetings through your vault while connected. ' +
-  'Disconnect it here at any time.';
+  'Revoke it here at any time.';
 export const CAN_DO =
   'It can search and read transcripts, meetings and speakers. It cannot change anything.';
 export const WHY_PASSWORD =

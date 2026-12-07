@@ -188,6 +188,7 @@ describe('the activity routes', () => {
       {
         clientId: 'test-client',
         clientName: 'Test Assistant',
+        registeredName: 'Test Assistant',
         clientUri: 'https://assistant.example',
         grantId: connected.grantId,
         connectedAt: h.now.value,
@@ -203,6 +204,24 @@ describe('the activity routes', () => {
         lastCallAt: h.now.value - 2000,
       }),
     ]);
+  });
+
+  it('renames an assistant, keeps its registered name, and blank restores it', async () => {
+    await mint('test-client', h.now.value);
+    const renamed = await client.renameMcpAssistant(session, 'test-client', '  Work Claude  ');
+    expect(renamed.status).toBe(200);
+    expect((await client.mcpAssistants(session)).body.assistants![0]).toMatchObject({
+      clientName: 'Work Claude',
+      registeredName: 'Test Assistant',
+    });
+    expect((await client.renameMcpAssistant(session, 'test-client', ' ')).status).toBe(200);
+    expect((await client.mcpAssistants(session)).body.assistants![0]).toMatchObject({
+      clientName: 'Test Assistant',
+    });
+    expect((await client.renameMcpAssistant(session, 'nope', 'x')).status).toBe(404);
+    expect((await client.renameMcpAssistant(session, 'test-client', 'x'.repeat(65))).status).toBe(
+      400
+    );
   });
 
   it('pages one assistant’s calls, newest first', async () => {
