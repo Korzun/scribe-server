@@ -37,11 +37,13 @@ export function ownerAuth({ prisma, jwtSecret, now }: OwnerAuthDeps) {
       // does, so the shape alone says which check to run. The JWT is judged
       // against the injected clock, like everything else that expires.
       if (bearer.includes('.')) {
-        if (verifyAccessToken(jwtSecret.current(), bearer, now() / 1000) === null) {
+        const user = verifyAccessToken(jwtSecret.current(), bearer, now() / 1000);
+        if (user === null) {
           res.status(401).json({ error: 'Unauthorized' });
           return;
         }
-        req.owner = { via: 'session' };
+        req.owner =
+          user.sid === undefined ? { via: 'session' } : { via: 'session', sessionId: user.sid };
         req.vaultEpoch = epoch;
         next();
         return;

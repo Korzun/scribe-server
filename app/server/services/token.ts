@@ -58,11 +58,18 @@ export async function createJwtSecret(prisma: PrismaClient): Promise<JwtSecret> 
   };
 }
 
-/** Issues a refresh token (32 random bytes, base64url) valid for 30 days from `now`. */
-export async function createRefreshToken(prisma: PrismaClient, now: number): Promise<string> {
+/**
+ * Issues a refresh token (32 random bytes, base64url) valid for 30 days from
+ * `now`, belonging to browser session `sessionId` when given.
+ */
+export async function createRefreshToken(
+  prisma: PrismaClient,
+  now: number,
+  sessionId?: string
+): Promise<string> {
   const token = crypto.randomBytes(32).toString('base64url');
   await prisma.refreshToken.create({
-    data: { tokenHash: hashToken(token), expiresAt: now + REFRESH_TOKEN_TTL_MS },
+    data: { tokenHash: hashToken(token), expiresAt: now + REFRESH_TOKEN_TTL_MS, sessionId },
   });
   return token;
 }
@@ -79,13 +86,26 @@ export async function consumeRefreshToken(
   token: string,
   now: number
 ): Promise<boolean> {
+  return (await consumeRefreshTokenSession(prisma, token, now)) !== null;
+}
+
+/**
+ * `consumeRefreshToken`, also answering which browser session the token
+ * belonged to (`null` for a token from before sessions existed), so the
+ * rotated token can stay in it. `null` overall when the token was not valid.
+ */
+export async function consumeRefreshTokenSession(
+  prisma: PrismaClient,
+  token: string,
+  now: number
+): Promise<{ sessionId: string | null } | null> {
   const tokenHash = hashToken(token);
   const rows = await prisma.$queryRaw<
-    Array<{ expires_at: number }>
-  >`DELETE FROM refresh_tokens WHERE token_hash = ${tokenHash} RETURNING expires_at`;
+    Array<{ expires_at: number; session_id: string | null }>
+  >`DELETE FROM refresh_tokens WHERE token_hash = ${tokenHash} RETURNING expires_at, session_id`;
   const row = rows[0];
-  if (!row) return false;
-  return Number(row.expires_at) > now;
+  if (!row || Number(row.expires_at) <= now) return null;
+  return { sessionId: row.session_id };
 }
 
 export async function revokeRefreshToken(prisma: PrismaClient, token: string): Promise<void> {

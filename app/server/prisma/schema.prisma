@@ -19,10 +19,43 @@ model Setting {
 // expiry is milliseconds since epoch; Float avoids Int's 32-bit validation
 // limit while still round-tripping correctly through SQLite's INTEGER affinity.
 model RefreshToken {
-  tokenHash String @id @map("token_hash")
-  expiresAt Float  @map("expires_at")
+  tokenHash String          @id @map("token_hash")
+  expiresAt Float           @map("expires_at")
+  // The browser session this token belongs to; rotation hands it on. Null only
+  // for a token issued before sessions existed, which gets one at its refresh.
+  sessionId String?         @map("session_id")
+  session   BrowserSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
+  @@index([sessionId])
   @@map("refresh_tokens")
+}
+
+// One signed-in browser (web library design §1): outlives refresh-token
+// rotation, so the unlock bundle can stay with it. `lastActiveAt` is the
+// owner's last input in that browser, which the 1 hour idle lock reads; token
+// refreshes do not move it. Times are ms since epoch.
+model BrowserSession {
+  id            String         @id
+  createdAt     Float          @map("created_at")
+  lastActiveAt  Float          @map("last_active_at")
+  expiresAt     Float          @map("expires_at")
+  refreshTokens RefreshToken[]
+  unlockBundle  UnlockBundle?
+
+  @@index([expiresAt])
+  @@map("browser_sessions")
+}
+
+// The Library Key sealed under a device key that only the browser holds
+// (a non-extractable WebCrypto key). The vault cannot open it; it releases it
+// only to its own session, and only within the idle window.
+model UnlockBundle {
+  sessionId String         @id @map("session_id")
+  bundle    Bytes
+  createdAt Float          @map("created_at")
+  session   BrowserSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("unlock_bundles")
 }
 
 // The one library a vault holds (spec §4). The server never sees a key in the
