@@ -30,6 +30,8 @@ export const devices = () => [
     lastSeenAt: NOW - 3 * 3600_000,
     revokedAt: null,
     isCurrent: false,
+    changesThisWeek: 14,
+    changesIn90Days: 120,
   },
   {
     id: 'd2',
@@ -38,6 +40,8 @@ export const devices = () => [
     lastSeenAt: null,
     revokedAt: NOW - 1e8,
     isCurrent: false,
+    changesThisWeek: 0,
+    changesIn90Days: 3,
   },
 ];
 

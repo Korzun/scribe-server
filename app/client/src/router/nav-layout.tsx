@@ -37,7 +37,7 @@ export const NavLayout = () => {
       to: path.devices(),
       label: 'Devices',
       Icon: DeviceIcon,
-      active: pathname === path.devices(),
+      active: pathname === path.devices() || pathname.startsWith('/devices/'),
     },
     {
       to: path.assistants(),

@@ -5,6 +5,7 @@ import {
   AssistantPage,
   AssistantsPage,
   ConnectPage,
+  DevicePage,
   DevicesPage,
   LoginPage,
   MeetingPage,
@@ -39,6 +40,7 @@ export const AppRouter = () => {
             <Route path={path.meetingPattern()} element={<MeetingPage />} />
             <Route path={path.storage()} element={<StoragePage />} />
             <Route path={path.devices()} element={<DevicesPage />} />
+            <Route path={path.devicePattern()} element={<DevicePage />} />
             <Route path={path.assistants()} element={<AssistantsPage />} />
             <Route path={path.assistantPattern()} element={<AssistantPage />} />
             <Route path={path.account()} element={<AccountPage />} />

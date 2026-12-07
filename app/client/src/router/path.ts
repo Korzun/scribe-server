@@ -9,6 +9,7 @@ export const reset = () => pathInternal.reset();
 export const setup = () => pathInternal.setup();
 export const connect = () => pathInternal.connect();
 export const devices = () => pathInternal.devices();
+export const device = (id: string) => pathInternal.device(id);
 export const assistants = () => pathInternal.assistants();
 export const assistant = (clientId: string) => pathInternal.assistant(clientId);
 export const account = () => pathInternal.account();

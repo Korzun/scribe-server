@@ -21,6 +21,9 @@ export interface Device {
   lastSeenAt: number | null;
   revokedAt: number | null;
   isCurrent: boolean;
+  /** Its writes in the change log this week, and over the last 90 days. */
+  changesThisWeek: number;
+  changesIn90Days: number;
 }
 
 export const loadLibrary = () => api<Library>('/api/v1/library');
