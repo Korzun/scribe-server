@@ -6,6 +6,7 @@ import {
   ConnectPage,
   DevicesPage,
   LoginPage,
+  MeetingPage,
   MeetingsPage,
   RecoverPage,
   ResetPage,
@@ -34,6 +35,7 @@ export const AppRouter = () => {
           <Route path={path.connect()} element={<ConnectPage />} />
           <Route element={<NavLayout />}>
             <Route path={path.home()} element={<MeetingsPage />} />
+            <Route path={path.meetingPattern()} element={<MeetingPage />} />
             <Route path={path.storage()} element={<StoragePage />} />
             <Route path={path.devices()} element={<DevicesPage />} />
             <Route path={path.assistants()} element={<AssistantsPage />} />
