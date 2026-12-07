@@ -3,15 +3,20 @@
  * `crypto/seal.ts`, over WebCrypto. Every client-encrypted object the vault
  * stores, key wraps included, uses this one layout:
  *
- *   "SCRB" (4 ASCII bytes) | version 0x01 | nonce (12) | AES-256-GCM ciphertext | tag (16)
+ *   "SCRB" (4 ASCII bytes) | version | nonce (12) | AES-256-GCM ciphertext | tag (16)
  *
  * WebCrypto's AES-GCM output is `ciphertext | tag` already, so the container
- * is just the header prepended. test/vectors/scribe-crypto-v1.json pins it.
+ * is just the header prepended. Version 1 seals the payload as it is; version
+ * 2, which the Macs write for large artifacts, seals it raw-DEFLATE-compressed,
+ * and `open` inflates it. test/vectors/scribe-crypto-v1.json pins it.
  * No logging lives here: nothing may ever emit key or plaintext.
  */
 
 const MAGIC = new Uint8Array([0x53, 0x43, 0x52, 0x42]); // "SCRB"
 const VERSION = 0x01;
+const VERSION_COMPRESSED = 0x02;
+/** The most a version 2 payload may inflate to, the server's cap: far above any artifact. */
+export const MAX_INFLATED_BYTES = 64 * 1024 * 1024;
 const NONCE_LENGTH = 12;
 const encoder = new TextEncoder();
 
@@ -21,7 +26,13 @@ export const TAG_LENGTH = 16;
 /** Bytes before the ciphertext: magic (4) + version (1) + nonce (12). */
 export const SEAL_HEADER_LENGTH = MAGIC.length + 1 + NONCE_LENGTH;
 
-export type SealFailure = 'bad_magic' | 'bad_version' | 'auth_failed' | 'too_short';
+export type SealFailure = 'bad_magic' | 'bad_version' | 'auth_failed' | 'too_short' | 'bad_payload';
+
+/**
+ * A key to seal or open with: 32 raw bytes, or a WebCrypto AES-GCM key (the
+ * browser's non-extractable device key, whose bytes no script can read).
+ */
+export type SealKey = Uint8Array | CryptoKey;
 
 /** Why a blob could not be opened; `reason` is safe to show, nothing else is carried. */
 export class SealError extends Error {
@@ -34,8 +45,10 @@ export class SealError extends Error {
 /** WebCrypto's BufferSource typing wants an ArrayBuffer-backed view. */
 const buf = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => Uint8Array.from(bytes);
 
-const importAesKey = (key: Uint8Array, usage: 'encrypt' | 'decrypt') =>
-  crypto.subtle.importKey('raw', buf(key), 'AES-GCM', false, [usage]);
+const importAesKey = (key: SealKey, usage: 'encrypt' | 'decrypt'): Promise<CryptoKey> =>
+  key instanceof Uint8Array
+    ? crypto.subtle.importKey('raw', buf(key), 'AES-GCM', false, [usage])
+    : Promise.resolve(key);
 
 const hasMagic = (bytes: Uint8Array) => MAGIC.every((b, i) => bytes[i] === b);
 
@@ -47,7 +60,7 @@ const hasMagic = (bytes: Uint8Array) => MAGIC.every((b, i) => bytes[i] === b);
  * it and get a fresh random 12-byte nonce.
  */
 export async function seal(
-  key: Uint8Array,
+  key: SealKey,
   plaintext: Uint8Array,
   aad: string,
   nonce?: Uint8Array
@@ -69,12 +82,15 @@ export async function seal(
 /**
  * Decrypts a sealed blob. Rejects with SealError: `too_short` when it cannot
  * hold a header and tag, `bad_magic` / `bad_version` for foreign or future
- * formats, `auth_failed` for a wrong key, wrong AAD or any tampered byte.
+ * formats, `auth_failed` for a wrong key, wrong AAD or any tampered byte, and
+ * (version 2) `bad_payload` when the authenticated payload does not inflate
+ * or inflates past `MAX_INFLATED_BYTES`.
  */
-export async function open(key: Uint8Array, blob: Uint8Array, aad: string): Promise<Uint8Array> {
+export async function open(key: SealKey, blob: Uint8Array, aad: string): Promise<Uint8Array> {
   if (blob.length < SEAL_HEADER_LENGTH + TAG_LENGTH) throw new SealError('too_short');
   if (!hasMagic(blob)) throw new SealError('bad_magic');
-  if (blob[MAGIC.length] !== VERSION) throw new SealError('bad_version');
+  const version = blob[MAGIC.length];
+  if (version !== VERSION && version !== VERSION_COMPRESSED) throw new SealError('bad_version');
   const iv = buf(blob.subarray(MAGIC.length + 1, SEAL_HEADER_LENGTH));
   try {
     const plain = await crypto.subtle.decrypt(
@@ -82,10 +98,50 @@ export async function open(key: Uint8Array, blob: Uint8Array, aad: string): Prom
       await importAesKey(key, 'decrypt'),
       buf(blob.subarray(SEAL_HEADER_LENGTH))
     );
-    return new Uint8Array(plain);
-  } catch {
+    const payload = new Uint8Array(plain);
+    return version === VERSION_COMPRESSED ? await inflate(payload) : payload;
+  } catch (err) {
+    if (err instanceof SealError) throw err;
     throw new SealError('auth_failed');
   }
+}
+
+/** One chunk as a stream (jsdom's Blob has no `stream()`). */
+const streamOf = (bytes: Uint8Array) =>
+  new ReadableStream<Uint8Array<ArrayBuffer>>({
+    start(controller) {
+      controller.enqueue(buf(bytes));
+      controller.close();
+    },
+  });
+
+/** Raw DEFLATE, stopped (as `bad_payload`) the moment it passes the cap. */
+async function inflate(payload: Uint8Array): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    const stream = streamOf(payload).pipeThrough(new DecompressionStream('deflate-raw'));
+    const reader = stream.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > MAX_INFLATED_BYTES) {
+        await reader.cancel();
+        throw new SealError('bad_payload');
+      }
+      chunks.push(value);
+    }
+  } catch {
+    throw new SealError('bad_payload');
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
 }
 
 /**
@@ -107,6 +163,15 @@ export function keyWrapAad(libraryId: string, slot: 'password' | 'recovery'): st
  */
 export function blobAad(libraryId: string, scope: string, kind: string, revision: number): string {
   return `${libraryId}/${scope}/${kind}/${revision}`;
+}
+
+/**
+ * AAD for the Library Key sealed under this browser's device key and parked
+ * with its session (web library design §1): `<libraryId>/unlock/<sessionId>`,
+ * so a bundle cannot be replayed into another session.
+ */
+export function unlockBundleAad(libraryId: string, sessionId: string): string {
+  return `${libraryId}/unlock/${sessionId}`;
 }
 
 /** The secret kinds whose rows wrap the Library Key for an MCP client (spec §10). */
