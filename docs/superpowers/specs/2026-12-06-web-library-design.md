@@ -1,6 +1,6 @@
 # Web library: reading meetings in the browser
 
-Status: draft, for Simon's approval.
+Status: approved by Simon (2026-12-06).
 
 ## Intent
 
@@ -130,13 +130,15 @@ Bookplate's `BookRow` shape: a `CardRow` per meeting, the whole row a link to `/
 
 - **Groups, newest first**, as the Mac sidebar (`ScribeLibrary/MeetingGrouping.swift`): Today,
   Yesterday, weekday names for the past 6 days, Last Week, month names for this year, then years.
-  Group headings stick while scrolling.
+  (Group headings do not stick yet; the Mac's do.)
 - **Row:**
   1. title (one line, truncated), start time on the right: clock only when the group names the
      day ("9:00 AM"), else "Aug 20, 9:00 AM"; `scheduledStart` when there is one.
   2. details, muted: "50 min", plus "ran 12 min over" or "ended 5 min early" past 2 minutes.
   3. tag chips (Context tags with their colour), or nothing.
-  4. the summary's first line, muted; a stale summary (fingerprint mismatch) is not shown.
+  4. the summary's first line, muted. Freshness is not checked here: that takes the
+     transcript's fingerprint, so the list would download every transcript. The meeting page
+     checks it.
 - **Speaker count is left out of the row.** It needs `transcript.json`, the largest blob; the
   Mac has it locally, the browser would download every transcript to show it. The meeting page
   shows it.
@@ -152,9 +154,15 @@ Modelled on Scribe's `LibraryWindow.swift` detail view, read-only, top to bottom
   "50 min"; on the right "4 speakers · 2 unidentified", which opens a read-only roster (name,
   line count, and how the name was found: named, recognised voice, inferred, generated).
 - **Tags:** one chip per applied tag, in Context, Format, Topic order.
-- **Summary:** a paragraph; muted when stale.
+- **Summary:** a paragraph; dimmed when stale (an older summarizer, or a fingerprint that no
+  longer matches the raw transcript, computed in the browser the way the server does).
 - **Timeline card:**
-  - Header: disclosure chevron, "Timeline", duration on the right ("15min 35sec").
+  - Header: "Timeline" with the duration ("15min 35sec"), and "Speakers" on the right to show
+    or hide the lanes.
+  - **Stays in view:** the card sticks to the top of the window while the transcript scrolls
+    (below the back button on a phone).
+  - **Keyboard:** the bar is a slider; the arrow keys, Page Up/Down, Home and End step through
+    the meeting.
   - Bar: speaker-coloured segments over a track; silence unpainted; shortest segments drawn
     first so a long turn covers a backchannel. Scale is the last utterance's end, as on the Mac.
   - **Follows the transcript:** parts not in view are dimmed and each visible stretch gets a
@@ -169,7 +177,8 @@ Modelled on Scribe's `LibraryWindow.swift` detail view, read-only, top to bottom
 - **Speaker colours:** Scribe's six, light and dark (blue, orange, purple, teal, pink, green),
   assigned in order of first appearance; added to the app through the design system's
   `labelTone`/theme `extend`, never literal hex in components.
-- **States:** "Not transcribed yet", "This transcript could not be read", loading.
+- **States:** loading, "Meeting not found", and "No transcript" (not transcribed yet, or it
+  could not be read).
 - **Links:** `/meetings/:id?utterance=N` scrolls to that line and tints it briefly, matching the
   MCP's `scribe://meeting/<id>?utterance=<index>`.
 
@@ -193,7 +202,8 @@ fixtures, so the page reads a meeting the way the Mac does.
    key, Unlock screen, idle lock, Lock now.
 2. The meeting list as the landing page.
 3. The meeting page, transcript first, then the timeline.
-4. Demo data: a script that seeds the demo vault with a few realistic meetings.
+4. Demo data: `scripts/seed-demo-meetings.ts` seeds a vault with six meetings (titles,
+   transcripts, labels, summaries, tags) through the command-line client's cache.
 
 ## Calls for Simon
 
