@@ -41,14 +41,17 @@ export const devices = () => [
   },
 ];
 
-export const grants = () => [
+export const assistants = () => [
   {
-    id: 'g1',
     clientId: 'c1',
     clientName: 'Claude',
     clientUri: 'https://claude.ai',
-    createdAt: NOW - 2e9,
+    grantId: 'g1',
+    connectedAt: NOW - 2e9,
     lastUsedAt: NOW - 3 * 3600_000,
+    callCount: 40,
+    callsThisWeek: 12,
+    lastCallAt: NOW - 3 * 3600_000,
   },
 ];
 
@@ -92,7 +95,7 @@ export const installFakeApi = (): FakeApi => {
     api.routes = {
       '/api/v1/library': () => json(200, library()),
       '/api/v1/devices': () => json(200, { devices: devices() }),
-      '/api/v1/mcp/grants': () => json(200, { grants: grants() }),
+      '/api/v1/mcp/assistants': () => json(200, { assistants: assistants() }),
       '/api/v1/jobs': () => json(200, jobs()),
       '/api/v1/status': () =>
         json(200, {

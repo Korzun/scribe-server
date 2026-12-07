@@ -185,3 +185,10 @@ export type TokenWrapKind = 'code' | 'access' | 'refresh';
 export function tokenWrapAad(libraryId: string, kind: TokenWrapKind, hash: string): string {
   return `${libraryId}/mcp/${kind}/${hash}`;
 }
+
+/**
+ * AAD for one assistant-call entry, as the vault seals it:
+ * `<libraryId>/assistant-calls/<id>` (assistant activity design §1).
+ */
+export const assistantCallAad = (libraryId: string, id: string): string =>
+  `${libraryId}/assistant-calls/${id}`;

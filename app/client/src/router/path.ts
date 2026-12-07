@@ -10,4 +10,5 @@ export const setup = () => pathInternal.setup();
 export const connect = () => pathInternal.connect();
 export const devices = () => pathInternal.devices();
 export const assistants = () => pathInternal.assistants();
+export const assistant = (clientId: string) => pathInternal.assistant(clientId);
 export const account = () => pathInternal.account();

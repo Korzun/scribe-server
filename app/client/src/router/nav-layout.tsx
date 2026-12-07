@@ -43,7 +43,8 @@ export const NavLayout = () => {
       to: path.assistants(),
       label: 'Assistants',
       Icon: KeyIcon,
-      active: pathname === path.assistants(),
+      // An assistant's activity is still under Assistants.
+      active: pathname === path.assistants() || pathname.startsWith('/assistants/'),
     },
     {
       to: path.account(),

@@ -2,29 +2,32 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Grant } from '~/lib/dashboard';
+import type { Assistant } from '~/lib/activity';
 import { renderWithProviders } from '~/test-utils';
 
 import { AssistantList, MCP_OFF_HINT, MCP_ON_HINT } from './index';
 
 const NOW = 1_800_000_000_000;
-const grant = (id: string, clientName: string, lastUsedAt: number | null = null): Grant => ({
-  id,
+const grant = (id: string, clientName: string, lastUsedAt: number | null = null): Assistant => ({
   clientId: `client-${id}`,
   clientName,
   clientUri: id === 'g1' ? 'https://claude.ai' : null,
-  createdAt: NOW - 1e9,
+  grantId: id,
+  connectedAt: NOW - 1e9,
   lastUsedAt,
+  callCount: 0,
+  callsThisWeek: 0,
+  lastCallAt: null,
 });
 
 const setup = (
-  grants: Grant[] | undefined,
+  assistants: Assistant[] | undefined,
   options: { failed?: boolean; mcpEnabled?: boolean } = {}
 ) => {
   const onDisconnect = vi.fn(async () => undefined);
   renderWithProviders(
     <AssistantList
-      grants={grants}
+      assistants={assistants}
       failed={options.failed}
       mcpEnabled={options.mcpEnabled}
       now={NOW}
@@ -69,7 +72,7 @@ describe('AssistantList', () => {
     await user.click(screen.getByRole('button', { name: 'Disconnect Claude' }));
     expect(
       within(screen.getByRole('dialog')).getByText(
-        'Disconnect Claude? It can no longer read your meetings. Its tokens stop working now.'
+        'Disconnect Claude? It can no longer read your meetings. Its tokens stop working now. Its activity stays here for 90 days.'
       )
     ).toBeInTheDocument();
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));

@@ -41,6 +41,7 @@ describe('NavLayout', () => {
     ['/storage', 'Storage'],
     ['/devices', 'Devices'],
     ['/assistants', 'Assistants'],
+    ['/assistants/c1', 'Assistants'],
     ['/account', 'Account'],
   ])('marks the tab for %s as the current page', (pathname, label) => {
     renderAt(pathname);

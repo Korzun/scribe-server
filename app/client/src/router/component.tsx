@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 
 import {
   AccountPage,
+  AssistantPage,
   AssistantsPage,
   ConnectPage,
   DevicesPage,
@@ -39,6 +40,7 @@ export const AppRouter = () => {
             <Route path={path.storage()} element={<StoragePage />} />
             <Route path={path.devices()} element={<DevicesPage />} />
             <Route path={path.assistants()} element={<AssistantsPage />} />
+            <Route path={path.assistantPattern()} element={<AssistantPage />} />
             <Route path={path.account()} element={<AccountPage />} />
           </Route>
           <Route path="*" element={<Navigate to={path.home()} replace />} />

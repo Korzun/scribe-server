@@ -14,3 +14,5 @@ export { UnlockCard } from './unlock-card';
 export { MeetingTimeline } from './meeting-timeline';
 export { SpeakerRoster } from './speaker-roster';
 export { TranscriptLine } from './transcript-line';
+export { CallRow } from './call-row';
+export { DisconnectAssistantModal } from './disconnect-assistant-modal';

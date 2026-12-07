@@ -19,5 +19,9 @@ export const connect = () => '/connect';
 export const devices = () => '/devices';
 /** The AI assistants connected through MCP. */
 export const assistants = () => '/assistants';
+/** One assistant's activity log. */
+export const assistant = (clientId: string) => `/assistants/${encodeURIComponent(clientId)}`;
+/** The route pattern for `assistant`. */
+export const assistantPattern = () => '/assistants/:clientId';
 /** The owner's keys: password, recovery codes, Secret Key; and sign out. */
 export const account = () => '/account';
