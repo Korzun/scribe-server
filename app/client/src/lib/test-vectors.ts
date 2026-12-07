@@ -29,6 +29,7 @@ export type CryptoVectors = {
   recovery: Record<'kPw' | 'kSk' | 'auk' | 'kek' | 'authKey', string>;
   wraps: { passwordAad: string; password: string; recoveryAad: string; recovery: string };
   blob: { aad: string; sealed: string };
+  blobV2: { aad: string; sealed: string };
   libraryBlob: { aad: string; sealed: string };
 };
 

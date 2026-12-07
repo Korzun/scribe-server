@@ -186,6 +186,8 @@ const RESET_TABLES: ReadonlyArray<(db: PrismaClient) => Prisma.PrismaPromise<unk
   (db) => db.blob.deleteMany(),
   (db) => db.meeting.deleteMany(),
   (db) => db.refreshToken.deleteMany(),
+  (db) => db.unlockBundle.deleteMany(),
+  (db) => db.browserSession.deleteMany(),
   (db) => db.device.deleteMany(),
   (db) => db.recoveryCode.deleteMany(),
   (db) => db.library.deleteMany(),
@@ -278,7 +280,7 @@ export type PasswordMaterial = {
 };
 
 /** The slice of a Prisma transaction client that `swapPassword` needs. */
-type PasswordTx = Pick<PrismaClient, 'library' | 'refreshToken'>;
+type PasswordTx = Pick<PrismaClient, 'library' | 'refreshToken' | 'browserSession'>;
 
 /**
  * Swaps the password salt, verifier and wrap, and revokes every browser
@@ -305,6 +307,8 @@ async function swapPassword(
     },
   });
   await tx.refreshToken.deleteMany({});
+  // Every browser is signed out; their sessions and unlock bundles go too.
+  await tx.browserSession.deleteMany({});
 }
 
 /**

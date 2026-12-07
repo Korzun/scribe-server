@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { logger } from '../logger';
+import { listAssistants, listCalls, renameAssistant } from '../mcp/activity';
 import {
   clientDisplay,
   createAuthorizationCode,
@@ -56,6 +57,9 @@ const authorizeBody = z.object({
     .optional(),
   wrap: sealedWrap().optional(),
 });
+
+/** A rename: up to 64 characters, trimmed; blank restores the registered name. */
+const assistantRenameBody = z.object({ name: z.string().trim().max(64) });
 
 export const MCP_NOT_ENABLED = 'MCP is not enabled';
 
@@ -204,7 +208,53 @@ export function createMcpAdminRouter({
     }
   });
 
-  // Disconnect: the grant goes, and every code, token and wrap with it. Idempotent.
+  // Assistant activity (design §2): who is or was connected, and each one's calls.
+  router.get('/mcp/assistants', auth, async (_req, res, next) => {
+    try {
+      res.json({ assistants: await listAssistants(prisma, now()) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/mcp/assistants/:clientId/calls', auth, async (req, res, next) => {
+    try {
+      const before = typeof req.query.before === 'string' ? req.query.before : undefined;
+      const limit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+      res.json(
+        await listCalls(prisma, {
+          clientId: String(req.params.clientId),
+          before,
+          limit: limit !== undefined && Number.isFinite(limit) ? limit : undefined,
+          now: now(),
+        })
+      );
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Rename: the owner's name for an assistant; blank restores the registered one.
+  router.patch('/mcp/assistants/:clientId', auth, async (req, res, next) => {
+    try {
+      const parsed = assistantRenameBody.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid request' });
+        return;
+      }
+      const name = parsed.data.name === '' ? null : parsed.data.name;
+      const clientId = String(req.params.clientId);
+      if (!(await renameAssistant(prisma, clientId, name))) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      res.json({ clientId, name });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Revoke: the grant goes, and every code, token and wrap with it. Idempotent.
   router.delete('/mcp/grants/:id', auth, async (req, res, next) => {
     try {
       const id = String(req.params.id);

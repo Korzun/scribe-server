@@ -14,7 +14,7 @@
     "lint:fix": "oxlint src --fix && oxfmt \"src/**/*.{ts,tsx}\" --ignore-path .oxfmtignore"
   },
   "dependencies": {
-    "@korzun/design": "0.17.1",
+    "@korzun/design": "0.20.0",
     "classnames": "^2.5.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

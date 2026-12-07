@@ -7,9 +7,11 @@ import {
   keyWrapAad,
   open,
   seal,
+  MAX_INFLATED_BYTES,
   SEAL_HEADER_LENGTH,
   SealError,
   TAG_LENGTH,
+  unlockBundleAad,
 } from './seal';
 import { loadVectors } from './test-vectors';
 
@@ -45,12 +47,12 @@ describe('seal', () => {
     expect(await reasonOf(open(key, blob, aad))).toBe('auth_failed');
   });
 
-  it('rejects bad magic, a version other than 1, and a short blob', async () => {
+  it('rejects bad magic, a version other than 1 or 2, and a short blob', async () => {
     const blob = await seal(key, utf8('payload'), aad);
     const badMagic = Uint8Array.from(blob);
     badMagic[0] = 0x58;
     const badVersion = Uint8Array.from(blob);
-    badVersion[4] = 2;
+    badVersion[4] = 3;
     expect(await reasonOf(open(key, badMagic, aad))).toBe('bad_magic');
     expect(await reasonOf(open(key, badVersion, aad))).toBe('bad_version');
     expect(await reasonOf(open(key, blob.subarray(0, 20), aad))).toBe('too_short');
@@ -107,5 +109,61 @@ describe('seal', () => {
       const wrap = await seal(fromHex(v[slot].kek), libraryKey, v.wraps[`${slot}Aad`], nonce);
       expect(toHex(wrap), slot).toBe(v.wraps[slot]);
     }
+  });
+});
+
+/** Raw DEFLATE (no header), as the Mac writes version 2 payloads. */
+async function deflate(bytes: Uint8Array): Promise<Uint8Array> {
+  const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    start(c) {
+      c.enqueue(Uint8Array.from(bytes));
+      c.close();
+    },
+  });
+  const stream = source.pipeThrough(new CompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** Seals `payload` as is, then marks it version 2: the version byte is outside the AEAD. */
+async function sealV2(payload: Uint8Array): Promise<Uint8Array> {
+  const blob = await seal(key, payload, aad);
+  blob[4] = 2;
+  return blob;
+}
+
+describe('version 2 (compressed)', () => {
+  it('opens the vector blob to the vector plaintext', async () => {
+    const plain = await open(fromHex(v.inputs.libraryKey), fromHex(v.blobV2.sealed), v.blobV2.aad);
+    expect(toHex(plain)).toBe(v.inputs.plaintext);
+  });
+
+  it('inflates a payload it sealed', async () => {
+    const text = utf8('{"title":"Standup"}'.repeat(100));
+    expect(toHex(await open(key, await sealV2(await deflate(text)), aad))).toBe(toHex(text));
+  });
+
+  it('is bad_payload when the authenticated payload is not DEFLATE', async () => {
+    expect(await reasonOf(open(key, await sealV2(utf8('plain text')), aad))).toBe('bad_payload');
+  });
+
+  it('is bad_payload past the inflate cap', async () => {
+    const bomb = await deflate(new Uint8Array(MAX_INFLATED_BYTES + 1));
+    expect(await reasonOf(open(key, await sealV2(bomb), aad))).toBe('bad_payload');
+  });
+});
+
+describe('a WebCrypto key', () => {
+  it('seals and opens with a non-extractable key, under the unlock bundle aad', async () => {
+    const deviceKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, [
+      'encrypt',
+      'decrypt',
+    ]);
+    const bundleAad = unlockBundleAad('lib', 'session');
+    expect(bundleAad).toBe('lib/unlock/session');
+    const sealed = await seal(deviceKey, key, bundleAad);
+    expect(toHex(await open(deviceKey, sealed, bundleAad))).toBe(toHex(key));
+    expect(await reasonOf(open(deviceKey, sealed, unlockBundleAad('lib', 'other')))).toBe(
+      'auth_failed'
+    );
   });
 });

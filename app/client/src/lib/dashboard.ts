@@ -42,16 +42,6 @@ export const purgeDeleted = () =>
     method: 'POST',
   });
 
-/** One AI assistant the owner approved (spec §10), as the Assistants card lists it. */
-export interface Grant {
-  id: string;
-  clientId: string;
-  clientName: string;
-  clientUri: string | null;
-  createdAt: number;
-  lastUsedAt: number | null;
-}
-
 /** One reprocessing job (spec §8). */
 export interface Job {
   id: string;
@@ -84,9 +74,7 @@ export interface Status {
   mcp: boolean;
 }
 
-export const loadGrants = () => api<{ grants: Grant[] }>('/api/v1/mcp/grants');
-
-export const disconnectGrant = (id: string) =>
+export const revokeGrant = (id: string) =>
   api<undefined>(`/api/v1/mcp/grants/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 export const loadJobs = () => api<JobsSummary>('/api/v1/jobs');

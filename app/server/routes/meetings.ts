@@ -1,10 +1,11 @@
 import type { PrismaClient } from '@prisma/client';
 import { Router, type Request } from 'express';
+import { z } from 'zod';
 
 import { ownerAuth } from '../middleware/owner-auth';
 import { isCanonicalUuid, isMeetingKind } from '../services/blob-kinds';
 import type { BlobStore } from '../services/blob-store';
-import { tombstoneMeeting } from '../services/blobs';
+import { getBlob, tombstoneMeeting } from '../services/blobs';
 import type { JwtSecret } from '../services/token';
 import { handleBlobGet, handleBlobPut, readRawBody } from './blob-handlers';
 
@@ -17,6 +18,18 @@ export type MeetingsRouterDeps = {
 
 const DEFAULT_MEETINGS_LIMIT = 100;
 const MAX_MEETINGS_LIMIT = 500;
+
+// The batch read (web library design §2): the small kinds a meeting list needs,
+// never a transcript or audio. A blob past the cap is left out, and the
+// client reads it on its own route.
+const BATCH_KINDS = ['manifest', 'summary', 'tags'] as const;
+const BATCH_MAX_MEETINGS = 200;
+const BATCH_MAX_BLOB_BYTES = 256 * 1024;
+const batchBody = z.object({
+  kinds: z.array(z.enum(BATCH_KINDS)).min(1).max(BATCH_KINDS.length),
+  after: z.string().refine(isCanonicalUuid).optional(),
+  limit: z.number().int().min(1).max(BATCH_MAX_MEETINGS).optional(),
+});
 
 /** The meeting id from the path, or `null` when it is not a canonical lowercase UUID. */
 const meetingId = (req: Request): string | null => {
@@ -144,6 +157,53 @@ export function createMeetingsRouter({
         meetings: await withBlobs(page),
         nextAfter: rows.length > limit ? page[page.length - 1]!.id : null,
       });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  /**
+   * Many meetings' small blobs in one round trip, as ciphertext exactly as
+   * stored (base64), so a browser can open every manifest and sort the list
+   * itself: the vault cannot, it never sees a title or a date. Live meetings
+   * only, in id order, paged like `GET /meetings`. A blob whose file is gone
+   * is left out, as its single-blob route would answer 404.
+   */
+  router.post('/meetings/blobs', auth, async (req, res, next) => {
+    try {
+      const parsed = batchBody.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid request' });
+        return;
+      }
+      const { kinds, after, limit = BATCH_MAX_MEETINGS } = parsed.data;
+      const rows = await prisma.meeting.findMany({
+        where: { deletedAt: null, ...(after !== undefined ? { id: { gt: after } } : {}) },
+        orderBy: { id: 'asc' },
+        take: limit + 1,
+      });
+      const page = rows.slice(0, limit);
+      const wanted = [...new Set(kinds)];
+      const meetings = [];
+      for (const meeting of page) {
+        const blobs = [];
+        for (const kind of wanted) {
+          const blob = await getBlob(deps, meeting.id, kind);
+          if (blob === null || blob.size > BATCH_MAX_BLOB_BYTES) continue;
+          let data: Buffer;
+          try {
+            const chunks: Buffer[] = [];
+            for await (const chunk of await blob.openStream()) chunks.push(chunk as Buffer);
+            data = Buffer.concat(chunks);
+          } catch {
+            continue;
+          }
+          blobs.push({ kind, revision: blob.revision, data: data.toString('base64') });
+        }
+        meetings.push({ id: meeting.id, blobs });
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ meetings, nextAfter: rows.length > limit ? page[page.length - 1]!.id : null });
     } catch (err) {
       next(err);
     }

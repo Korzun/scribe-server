@@ -26,6 +26,10 @@ export type ApiResult<T> =
 
 const SESSION_PATH = '/api/v1/session';
 const REFRESH_PATH = `${SESSION_PATH}/refresh`;
+// The routes that answer for credentials themselves: a 401 from these is the
+// answer, never a reason to refresh. The unlock and activity routes under the
+// same prefix take the bearer like any other call.
+const CREDENTIAL_PATHS = new Set([SESSION_PATH, REFRESH_PATH, `${SESSION_PATH}/logout`]);
 const REFRESH_LOCK = 'scribe:auth-refresh';
 
 let refreshInFlight: Promise<boolean> | null = null;
@@ -150,7 +154,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<ApiResul
   try {
     const token = getToken();
     const response = await send(path, init, token);
-    if (response.status !== 401 || token === null || path.startsWith(SESSION_PATH)) {
+    if (response.status !== 401 || token === null || CREDENTIAL_PATHS.has(path)) {
       return await toResult<T>(response);
     }
 
@@ -170,3 +174,28 @@ export async function api<T>(path: string, init?: RequestInit): Promise<ApiResul
  */
 export const serverMessage = (result: Extract<ApiResult<unknown>, { ok: false }>): string | null =>
   /^HTTP \d{3}$/.test(result.error) ? null : result.error;
+
+/** A raw blob from the vault: its bytes and the revision its `ETag` names. */
+export type BlobResult =
+  | { ok: true; bytes: Uint8Array; revision: number }
+  | { ok: false; status: number };
+
+/**
+ * GET for a stored blob (ciphertext, not JSON), with `api`'s one refresh and
+ * retry on a 401. The revision comes from `ETag: "<revision>"`, which the
+ * caller needs for the blob's AAD.
+ */
+export async function apiBlob(path: string): Promise<BlobResult> {
+  try {
+    let response = await send(path, undefined, getToken());
+    if (response.status === 401 && (await refreshAccessToken())) {
+      response = await send(path, undefined, getToken());
+    }
+    if (!response.ok) return { ok: false, status: response.status };
+    const revision = Number((response.headers.get('ETag') ?? '').replace(/"/g, ''));
+    if (!Number.isInteger(revision) || revision < 1) return { ok: false, status: 0 };
+    return { ok: true, bytes: new Uint8Array(await response.arrayBuffer()), revision };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}

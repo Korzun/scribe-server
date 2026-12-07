@@ -1,5 +1,5 @@
 import { NavDesktop, NavMobile, type NavIconItem } from '@korzun/design/component';
-import { BooksIcon, DeviceIcon, KeyIcon, UserIcon } from '@korzun/design/icon';
+import { BooksIcon, DeviceIcon, KeyIcon, UserIcon, UsersIcon } from '@korzun/design/icon';
 import { Outlet, useLocation } from 'react-router';
 
 import * as path from './path-internal';
@@ -8,12 +8,31 @@ import * as path from './path-internal';
  * The signed-in chrome: the top tabs on a wide screen and the floating bar on
  * a phone (each hides itself at the other width), above the page. Every page
  * under it passes `bottomNav` so its last card clears the phone bar.
+ *
+ * A phone has room for fewer tabs, so its bar has two sides: the library
+ * (Meetings, Storage) and the vault's settings (Devices, Assistants,
+ * Account). The side holding the current page is the open one; the other is
+ * a circle that leads to it.
  */
 export const NavLayout = () => {
   const { pathname } = useLocation();
 
-  const main: NavIconItem[] = [
-    { to: path.home(), label: 'Storage', Icon: BooksIcon, active: pathname === path.home() },
+  const library: NavIconItem[] = [
+    {
+      to: path.home(),
+      label: 'Meetings',
+      Icon: UsersIcon,
+      // A meeting's own page is still under Meetings.
+      active: pathname === path.home() || pathname.startsWith('/meetings/'),
+    },
+    {
+      to: path.storage(),
+      label: 'Storage',
+      Icon: BooksIcon,
+      active: pathname === path.storage(),
+    },
+  ];
+  const settings: NavIconItem[] = [
     {
       to: path.devices(),
       label: 'Devices',
@@ -24,27 +43,31 @@ export const NavLayout = () => {
       to: path.assistants(),
       label: 'Assistants',
       Icon: KeyIcon,
-      active: pathname === path.assistants(),
+      // An assistant's activity is still under Assistants.
+      active: pathname === path.assistants() || pathname.startsWith('/assistants/'),
+    },
+    {
+      to: path.account(),
+      label: 'Account',
+      Icon: UserIcon,
+      active: pathname === path.account(),
     },
   ];
-  const account: NavIconItem = {
-    to: path.account(),
-    label: 'Account',
-    Icon: UserIcon,
-    active: pathname === path.account(),
-  };
+  const inSettings = settings.some((item) => item.active);
 
   return (
     <>
-      <NavDesktop items={[...main, account]} />
-      {/* Account is one destination, so its side is a circle for good. */}
+      <NavDesktop items={[...library, ...settings]} />
       <NavMobile
         main={{
-          items: main,
-          collapsed: { to: path.home(), label: 'Storage', Icon: BooksIcon, active: false },
+          items: library,
+          collapsed: { to: path.home(), label: 'Meetings', Icon: UsersIcon, active: false },
         }}
-        settings={{ items: [], collapsed: account }}
-        expanded="main"
+        settings={{
+          items: settings,
+          collapsed: { to: path.account(), label: 'Account', Icon: UserIcon, active: false },
+        }}
+        expanded={inSettings ? 'settings' : 'main'}
       />
       <Outlet />
     </>

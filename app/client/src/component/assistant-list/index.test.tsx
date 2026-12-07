@@ -1,37 +1,37 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
-import type { Grant } from '~/lib/dashboard';
+import type { Assistant } from '~/lib/activity';
 import { renderWithProviders } from '~/test-utils';
 
 import { AssistantList, MCP_OFF_HINT, MCP_ON_HINT } from './index';
 
 const NOW = 1_800_000_000_000;
-const grant = (id: string, clientName: string, lastUsedAt: number | null = null): Grant => ({
-  id,
+const grant = (id: string, clientName: string, lastUsedAt: number | null = null): Assistant => ({
   clientId: `client-${id}`,
   clientName,
+  registeredName: clientName,
   clientUri: id === 'g1' ? 'https://claude.ai' : null,
-  createdAt: NOW - 1e9,
+  grantId: id,
+  connectedAt: NOW - 1e9,
   lastUsedAt,
+  callCount: 0,
+  callsThisWeek: 0,
+  lastCallAt: null,
 });
 
 const setup = (
-  grants: Grant[] | undefined,
+  assistants: Assistant[] | undefined,
   options: { failed?: boolean; mcpEnabled?: boolean } = {}
 ) => {
-  const onDisconnect = vi.fn(async () => undefined);
   renderWithProviders(
     <AssistantList
-      grants={grants}
+      assistants={assistants}
       failed={options.failed}
       mcpEnabled={options.mcpEnabled}
       now={NOW}
-      onDisconnect={onDisconnect}
     />
   );
-  return { onDisconnect };
 };
 
 describe('AssistantList', () => {
@@ -63,27 +63,12 @@ describe('AssistantList', () => {
     expect(screen.getByText(/Last used never/)).toBeInTheDocument();
   });
 
-  it('cancelling the disconnect confirmation sends nothing', async () => {
-    const user = userEvent.setup();
-    const { onDisconnect } = setup([grant('g1', 'Claude')]);
-    await user.click(screen.getByRole('button', { name: 'Disconnect Claude' }));
-    expect(
-      within(screen.getByRole('dialog')).getByText(
-        'Disconnect Claude? It can no longer read your meetings. Its tokens stop working now.'
-      )
-    ).toBeInTheDocument();
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
-    expect(onDisconnect).not.toHaveBeenCalled();
-  });
-
-  it('confirming disconnects that assistant and closes the dialog', async () => {
-    const user = userEvent.setup();
-    const { onDisconnect } = setup([grant('g1', 'Claude'), grant('g2', 'Other')]);
-    await user.click(screen.getByRole('button', { name: 'Disconnect Other' }));
-    await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Disconnect' })
+  it('each row links to its assistant page', () => {
+    setup([grant('g1', 'Claude')]);
+    expect(screen.getByRole('link', { name: 'Open Claude' })).toHaveAttribute(
+      'href',
+      '/assistants/client-g1'
     );
-    await waitFor(() => expect(onDisconnect).toHaveBeenCalledWith('g2'));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /Revoke/ })).not.toBeInTheDocument();
   });
 });

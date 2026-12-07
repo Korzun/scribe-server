@@ -4,13 +4,25 @@ import { z } from 'zod';
 
 import { logger } from '../logger';
 import { beginAttempt, type LoginGuard } from '../middleware/login-guard';
+import { ownerAuth } from '../middleware/owner-auth';
 import { createIpRateLimit } from '../middleware/rate-limit';
+import {
+  continueBrowserSession,
+  createBrowserSession,
+  deleteUnlockBundle,
+  endBrowserSession,
+  putUnlockBundle,
+  sweepBrowserSessions,
+  takeUnlockBundle,
+  touchBrowserSession,
+} from '../services/browser-session';
 import { signAccessToken } from '../services/jwt';
 import { getLibrary, verifyOwner } from '../services/library';
 import {
-  consumeRefreshToken,
+  consumeRefreshTokenSession,
   createRefreshToken,
   deleteExpired,
+  hashToken,
   REFRESH_TOKEN_TTL_MS,
   revokeRefreshToken,
   type JwtSecret,
@@ -30,6 +42,10 @@ export type SessionRouterDeps = {
 };
 
 const loginBody = z.object({ authKey: base64Bytes(32, 32) });
+
+// A sealed Library Key: header (17) + 32 key bytes + tag (16) = 65. Room for a
+// later container version, nothing like room for a payload.
+const unlockBody = z.object({ bundle: base64Bytes(65, 256) });
 
 const REFRESH_COOKIE = 'refresh_token';
 // The cookie is only ever sent to the three session routes, never to the
@@ -81,11 +97,18 @@ export function createSessionRouter({
    * while the credential was being checked refuses this (401) rather than
    * minting a session, under the rotated secret, for the library after it.
    */
-  async function issueTokens(res: Response, epoch: number): Promise<void> {
-    const { accessToken, refreshToken } = await withVaultWriter(epoch, async () => ({
-      accessToken: signAccessToken(jwtSecret.current(), { owner: true }, now() / 1000),
-      refreshToken: await createRefreshToken(prisma, now()),
-    }));
+  async function issueTokens(
+    res: Response,
+    epoch: number,
+    session: () => Promise<string>
+  ): Promise<void> {
+    const { accessToken, refreshToken } = await withVaultWriter(epoch, async () => {
+      const sid = await session();
+      return {
+        accessToken: signAccessToken(jwtSecret.current(), { owner: true, sid }, now() / 1000),
+        refreshToken: await createRefreshToken(prisma, now(), sid),
+      };
+    });
     res.cookie(REFRESH_COOKIE, refreshToken, {
       httpOnly: true,
       sameSite: 'strict',
@@ -124,7 +147,8 @@ export function createSessionRouter({
         ok = true;
         log.info('Owner signed in');
         await deleteExpired(prisma, now());
-        await issueTokens(res, epoch);
+        await sweepBrowserSessions(prisma, now());
+        await issueTokens(res, epoch, () => createBrowserSession(prisma, now()));
       } finally {
         loginGuard.finish(attempt, ok, now());
       }
@@ -145,12 +169,15 @@ export function createSessionRouter({
         reject();
         return;
       }
-      if (!(await consumeRefreshToken(prisma, raw, now()))) {
+      const consumed = await consumeRefreshTokenSession(prisma, raw, now());
+      if (consumed === null) {
         log.warn('Refresh rejected: unknown, reused or expired refresh token');
         reject();
         return;
       }
-      await issueTokens(res, epoch);
+      await issueTokens(res, epoch, () =>
+        continueBrowserSession(prisma, consumed.sessionId, now())
+      );
     } catch (err) {
       next(err);
     }
@@ -160,10 +187,89 @@ export function createSessionRouter({
     try {
       const raw = (req.cookies as Record<string, string> | undefined)?.[REFRESH_COOKIE];
       if (typeof raw === 'string' && raw !== '') {
-        await revokeRefreshToken(prisma, raw);
+        // Signing out ends the whole browser session: its other tokens and its
+        // unlock bundle go with it, so the next visit needs the password.
+        const row = await prisma.refreshToken.findUnique({ where: { tokenHash: hashToken(raw) } });
+        if (row?.sessionId) await endBrowserSession(prisma, row.sessionId);
+        else await revokeRefreshToken(prisma, raw);
       }
       log.info('Owner signed out');
       clearRefreshCookie(res);
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // The unlock bundle (web library design §1). A browser session's own access
+  // token only: a device token, or a token from before sessions, has no
+  // browser to unlock.
+  const auth = ownerAuth({ prisma, jwtSecret, now });
+  const sessionOf = (owner: Express.Request['owner']): string | null =>
+    owner?.via === 'session' && owner.sessionId !== undefined ? owner.sessionId : null;
+
+  router.put('/session/unlock', auth, async (req, res, next) => {
+    try {
+      const sessionId = sessionOf(req.owner);
+      if (sessionId === null) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      const parsed = unlockBody.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid request' });
+        return;
+      }
+      if (!(await putUnlockBundle(prisma, sessionId, parsed.data.bundle, now()))) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/session/unlock', auth, async (req, res, next) => {
+    try {
+      const sessionId = sessionOf(req.owner);
+      if (sessionId === null) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      const bundle = await takeUnlockBundle(prisma, sessionId, now());
+      if (bundle === null) {
+        res.status(404).json({ error: 'Locked' });
+        return;
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ bundle: Buffer.from(bundle).toString('base64') });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/session/unlock', auth, async (req, res, next) => {
+    try {
+      const sessionId = sessionOf(req.owner);
+      if (sessionId !== null) await deleteUnlockBundle(prisma, sessionId);
+      res.status(204).end();
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/session/activity', auth, async (req, res, next) => {
+    try {
+      const sessionId = sessionOf(req.owner);
+      if (sessionId === null) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      if (!(await touchBrowserSession(prisma, sessionId, now()))) {
+        res.status(401).json({ error: 'Unauthorized' });
+        return;
+      }
       res.status(204).end();
     } catch (err) {
       next(err);

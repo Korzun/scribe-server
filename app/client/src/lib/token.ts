@@ -1,10 +1,15 @@
 export const TOKEN_KEY = 'accessToken';
 export const TOKEN_CHANGED_EVENT = 'scribe:token-changed';
 
-/** The vault mints exactly one kind of browser token: the owner's (`{ owner: true, iat, exp }`). */
+/**
+ * The vault mints exactly one kind of browser token: the owner's
+ * (`{ owner: true, sid, iat, exp }`). `sid` is the browser session the token
+ * belongs to; it binds the unlock bundle (web library design §1).
+ */
 export type AuthClaims = {
   owner: true;
   exp: number;
+  sid?: string;
 };
 
 export const getToken = (): string | null => localStorage.getItem(TOKEN_KEY);
@@ -35,7 +40,9 @@ export const decodeClaims = (token: string): AuthClaims | null => {
     if (typeof payload !== 'object' || payload === null) return null;
     const p = payload as Record<string, unknown>;
     if (p.owner !== true || typeof p.exp !== 'number') return null;
-    return { owner: true, exp: p.exp };
+    return typeof p.sid === 'string'
+      ? { owner: true, exp: p.exp, sid: p.sid }
+      : { owner: true, exp: p.exp };
   } catch {
     return null;
   }

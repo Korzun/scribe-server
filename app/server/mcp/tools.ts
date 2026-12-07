@@ -271,20 +271,43 @@ const reply = (payload: unknown): CallToolResult => ({
  * bug on this side and is reported without its details: the message could
  * carry a path or a fragment of plaintext.
  */
+export type ToolCall = {
+  result: CallToolResult;
+  /** Which argument keys the tool looked at. */
+  read: Set<string>;
+  /** `ok` with the answer's payload, `error` with the message the agent saw, or `failed`. */
+  outcome: 'ok' | 'error' | 'failed';
+  payload?: unknown;
+  error?: string;
+  /** The answer's size in bytes, for `ok`. */
+  bytes?: number;
+};
+
 export async function callToolRecordingAccess(
   reader: LibraryReader,
   name: string,
   rawArguments: Record<string, unknown> | undefined
-): Promise<{ result: CallToolResult; read: Set<string> }> {
+): Promise<ToolCall> {
   const args = new Arguments(rawArguments);
   const queries = new Queries(reader);
   try {
-    return { result: await dispatch(queries, name, args), read: args.read };
+    const payload = await dispatch(queries, name, args);
+    const result = reply(payload);
+    const text = (result.content[0] as { text: string }).text;
+    return { result, read: args.read, outcome: 'ok', payload, bytes: Buffer.byteLength(text) };
   } catch (err) {
-    if (err instanceof QueryError) return { result: errorResult(err.message), read: args.read };
+    if (err instanceof QueryError) {
+      return {
+        result: errorResult(err.message),
+        read: args.read,
+        outcome: 'error',
+        error: err.message,
+      };
+    }
     return {
       result: errorResult('Something went wrong on the server while answering this call.'),
       read: args.read,
+      outcome: 'failed',
     };
   }
 }
@@ -297,59 +320,52 @@ export async function callTool(
   return (await callToolRecordingAccess(reader, name, rawArguments)).result;
 }
 
-async function dispatch(queries: Queries, name: string, a: Arguments): Promise<CallToolResult> {
+/** The answer payload a tool returns, before it is encoded. */
+async function dispatch(queries: Queries, name: string, a: Arguments): Promise<unknown> {
   switch (name) {
     case 'search_transcripts':
-      return reply(
-        await queries.searchTranscripts({
-          query: a.requiredString('query'),
-          match: a.match('match'),
-          from: a.date('from'),
-          to: a.date('to'),
-          meetingIds: a.strings('meeting_ids'),
-          speaker: a.string('speaker'),
-          contextLines: a.int('context_lines') ?? 1,
-          limit: a.int('limit') ?? 50,
-          cursor: a.string('cursor'),
-          tags: a.strings('tags'),
-        })
-      );
+      return await queries.searchTranscripts({
+        query: a.requiredString('query'),
+        match: a.match('match'),
+        from: a.date('from'),
+        to: a.date('to'),
+        meetingIds: a.strings('meeting_ids'),
+        speaker: a.string('speaker'),
+        contextLines: a.int('context_lines') ?? 1,
+        limit: a.int('limit') ?? 50,
+        cursor: a.string('cursor'),
+        tags: a.strings('tags'),
+      });
     case 'list_meetings':
-      return reply(
-        await queries.listMeetings({
-          from: a.date('from'),
-          to: a.date('to'),
-          titleContains: a.string('title_contains'),
-          limit: a.int('limit') ?? 50,
-          cursor: a.string('cursor'),
-          tags: a.strings('tags'),
-        })
-      );
+      return await queries.listMeetings({
+        from: a.date('from'),
+        to: a.date('to'),
+        titleContains: a.string('title_contains'),
+        limit: a.int('limit') ?? 50,
+        cursor: a.string('cursor'),
+        tags: a.strings('tags'),
+      });
     case 'get_transcript':
-      return reply(
-        await queries.getTranscript({
-          id: a.requiredString('meeting_id'),
-          startTime: a.double('start_time'),
-          endTime: a.double('end_time'),
-          offset: a.int('offset'),
-          limit: a.int('limit'),
-          minDurationSeconds: a.double('min_duration_seconds'),
-          detail: a.detail('detail'),
-          includeTokens: a.bool('include_tokens') ?? false,
-        })
-      );
+      return await queries.getTranscript({
+        id: a.requiredString('meeting_id'),
+        startTime: a.double('start_time'),
+        endTime: a.double('end_time'),
+        offset: a.int('offset'),
+        limit: a.int('limit'),
+        minDurationSeconds: a.double('min_duration_seconds'),
+        detail: a.detail('detail'),
+        includeTokens: a.bool('include_tokens') ?? false,
+      });
     case 'get_meeting':
-      return reply(await queries.getMeeting(a.requiredString('meeting_id')));
+      return await queries.getMeeting(a.requiredString('meeting_id'));
     case 'list_speakers':
-      return reply(
-        await queries.listSpeakers({
-          voiceId: a.string('voice_id'),
-          nameContains: a.string('name_contains'),
-          from: a.date('from'),
-          to: a.date('to'),
-          cursor: a.string('cursor'),
-        })
-      );
+      return await queries.listSpeakers({
+        voiceId: a.string('voice_id'),
+        nameContains: a.string('name_contains'),
+        from: a.date('from'),
+        to: a.date('to'),
+        cursor: a.string('cursor'),
+      });
     default:
       throw QueryError.unknownTool(name);
   }

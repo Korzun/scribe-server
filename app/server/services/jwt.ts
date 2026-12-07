@@ -4,10 +4,11 @@ export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 
 /**
  * Identity carried by a verified access token. There is exactly one owner per
- * vault, so the only claim is that the bearer is that owner; there is no
- * subject, username or role to carry.
+ * vault, so the claim is that the bearer is that owner; there is no subject,
+ * username or role to carry. `sid` names the browser session the token was
+ * issued to (web library design §1), absent on a token minted before sessions.
  */
-export type AuthUser = { owner: true };
+export type AuthUser = { owner: true; sid?: string };
 
 /**
  * Mints a short-lived HS256 access token. `nowSeconds` defaults to the wall
@@ -17,11 +18,12 @@ export type AuthUser = { owner: true };
  */
 export function signAccessToken(
   secret: Buffer,
-  _user: AuthUser = { owner: true },
+  user: AuthUser = { owner: true },
   nowSeconds: number = Math.floor(Date.now() / 1000)
 ): string {
   const iat = Math.floor(nowSeconds);
-  return jwt.sign({ owner: true, iat, exp: iat + ACCESS_TOKEN_TTL_SECONDS }, secret, {
+  const sid = user.sid === undefined ? {} : { sid: user.sid };
+  return jwt.sign({ owner: true, ...sid, iat, exp: iat + ACCESS_TOKEN_TTL_SECONDS }, secret, {
     algorithm: 'HS256',
   });
 }
@@ -42,7 +44,7 @@ export function verifyAccessToken(
       clockTimestamp: Math.floor(nowSeconds),
     }) as jwt.JwtPayload;
     if (payload.owner !== true) return null;
-    return { owner: true };
+    return typeof payload.sid === 'string' ? { owner: true, sid: payload.sid } : { owner: true };
   } catch {
     return null;
   }

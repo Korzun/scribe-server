@@ -12,6 +12,7 @@ import { deriveAccountKeys, passwordBytes } from '~/lib/kdf';
 import { forgetSecretKey, recallSecretKey, rememberSecretKey } from '~/lib/secret-key-store';
 import { extractAccessToken } from '~/lib/token';
 import { useAuth } from '~/provider/auth';
+import { useLibraryKey } from '~/provider/library-key';
 import { path } from '~/router';
 
 const NETWORK_ERROR = 'Network error — please try again';
@@ -29,6 +30,7 @@ export const LoginPage = () => {
   const navigate = useNavigate();
   const showToast = useToast();
   const { signIn } = useAuth();
+  const { adoptKek } = useLibraryKey();
 
   // null while GET /status is in flight.
   const [libraryExists, setLibraryExists] = useState<boolean | null>(null);
@@ -73,8 +75,9 @@ export const LoginPage = () => {
     }
 
     let authKey: Uint8Array;
+    let kek: Uint8Array;
     try {
-      ({ authKey } = await deriveAccountKeys({
+      ({ authKey, kek } = await deriveAccountKeys({
         secret: passwordBytes(password ?? ''),
         secretKey,
         salt: fromBase64(salts.body.passwordSalt),
@@ -100,6 +103,9 @@ export const LoginPage = () => {
       rememberSecretKey(formatted);
       setRemembered(formatted);
       signIn(accessToken);
+      // Unlock the library with the key sign-in already derived (no second
+      // derivation); a failure only means the meeting pages ask again.
+      void adoptKek(kek);
       return;
     }
     switch (result.status) {

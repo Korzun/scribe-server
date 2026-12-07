@@ -53,7 +53,11 @@ describe('refresh tokens', () => {
 
     const rows = await h.prisma.refreshToken.findMany();
     expect(rows).toEqual([
-      { tokenHash: hashToken(token), expiresAt: h.now.value + REFRESH_TOKEN_TTL_MS },
+      {
+        tokenHash: hashToken(token),
+        expiresAt: h.now.value + REFRESH_TOKEN_TTL_MS,
+        sessionId: null,
+      },
     ]);
     expect(hashToken(token)).toMatch(/^[0-9a-f]{64}$/);
     expect(Buffer.from(token, 'base64url')).toHaveLength(32);
