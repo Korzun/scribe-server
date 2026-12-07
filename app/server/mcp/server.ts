@@ -11,12 +11,26 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 
 import { APP_VERSION } from '../utils/app-version';
 import type { LibraryReader } from './library-reader';
-import { callTool, TOOLS } from './tools';
+import { callToolRecordingAccess, TOOLS, type ToolCall } from './tools';
 
 export type McpServerDeps = {
   reader: LibraryReader;
   /** The MCP origin (`resolveMcpBaseUrl`), for the website URL in server info. */
   baseUrl: URL;
+  /**
+   * Told of every tool call before its answer is sent; a throw fails the call,
+   * so a call is never answered without being recorded.
+   */
+  /** The clock, for tests. */
+  now?: () => number;
+  onCall?: (
+    call: ToolCall & {
+      tool: string;
+      arguments: Record<string, unknown> | undefined;
+      at: number;
+      durationMs: number;
+    }
+  ) => Promise<void>;
 };
 
 /**
@@ -38,14 +52,18 @@ export const INSTRUCTIONS =
   "opens Scribe's Library at that meeting, scrolled to that line. The index is a search hit's " +
   "utterance_index or a transcript line's index; leave it off to open the meeting alone.";
 
-export function buildMcpServer({ reader, baseUrl }: McpServerDeps): Server {
+export function buildMcpServer({ reader, baseUrl, onCall, now = Date.now }: McpServerDeps): Server {
   const server = new Server(
     { name: 'scribe', title: 'Scribe', version: APP_VERSION, websiteUrl: baseUrl.origin },
     { capabilities: { tools: { listChanged: false } }, instructions: INSTRUCTIONS }
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
-  server.setRequestHandler(CallToolRequestSchema, (request) =>
-    callTool(reader, request.params.name, request.params.arguments)
-  );
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const { name, arguments: args } = request.params;
+    const at = now();
+    const call = await callToolRecordingAccess(reader, name, args);
+    await onCall?.({ ...call, tool: name, arguments: args, at, durationMs: now() - at });
+    return call.result;
+  });
   return server;
 }

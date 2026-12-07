@@ -70,9 +70,10 @@ model Library {
   authVerifier String @map("auth_verifier")
   passwordWrap Bytes  @map("password_wrap")
 
-  recoveryCodes RecoveryCode[]
-  devices       Device[]
-  grants        McpGrant[]
+  recoveryCodes  RecoveryCode[]
+  devices        Device[]
+  grants         McpGrant[]
+  assistantCalls AssistantCall[]
 
   @@map("libraries")
 }
@@ -282,4 +283,25 @@ model Job {
   @@index([status, createdAt])
   @@index([meetingId])
   @@map("jobs")
+}
+
+// One tool call an assistant made (assistant activity design §1). The time,
+// assistant, tool and outcome are plain so the vault can list and prune;
+// `details` (the arguments and what came back) is sealed under the Library Key
+// with AAD `<libraryId>/assistant-calls/<id>`, read only in an unlocked
+// browser. No foreign key to the client: the log outlives a Disconnect.
+model AssistantCall {
+  id         String  @id
+  libraryId  String  @map("library_id")
+  clientId   String  @map("client_id")
+  at         Float
+  tool       String
+  outcome    String
+  durationMs Float   @map("duration_ms")
+  details    Bytes
+  library    Library @relation(fields: [libraryId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([libraryId, clientId, at])
+  @@index([at])
+  @@map("assistant_calls")
 }

@@ -10,6 +10,7 @@ import {
 } from '../crypto/codes';
 import { deriveAccountKeys, passwordBytes } from '../crypto/kdf';
 import { keyWrapAad, open, seal } from '../crypto/seal';
+import type { AssistantSummary, CallEntry } from '../mcp/activity';
 
 /** Every field any route answers with, all optional: later tasks add theirs here. */
 export type ClientBody = {
@@ -68,6 +69,9 @@ export type ClientBody = {
   clientUri?: string | null;
   redirectUrl?: string;
   grants?: McpGrantEntry[];
+  assistants?: AssistantSummary[];
+  calls?: CallEntry[];
+  nextCursor?: string | null;
   job?: JobEntry;
   depth?: number;
   leased?: number;
@@ -731,6 +735,28 @@ export class HttpVaultClient {
 
   async mcpGrants(token: string): Promise<ClientResponse> {
     return this.authed('GET', '/api/v1/mcp/grants', token);
+  }
+
+  /** GET /mcp/assistants: connected and disconnected assistants, with call counts. */
+  async mcpAssistants(token: string): Promise<ClientResponse> {
+    return this.authed('GET', '/api/v1/mcp/assistants', token);
+  }
+
+  /** GET /mcp/assistants/:clientId/calls: one assistant's calls, newest first. */
+  async mcpAssistantCalls(
+    token: string,
+    clientId: string,
+    query: { before?: string; limit?: number } = {}
+  ): Promise<ClientResponse> {
+    const params = new URLSearchParams();
+    if (query.before !== undefined) params.set('before', query.before);
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+    const qs = params.size > 0 ? `?${params}` : '';
+    return this.authed(
+      'GET',
+      `/api/v1/mcp/assistants/${encodeURIComponent(clientId)}/calls${qs}`,
+      token
+    );
   }
 
   /** DELETE /mcp/grants/:id: Disconnect. */

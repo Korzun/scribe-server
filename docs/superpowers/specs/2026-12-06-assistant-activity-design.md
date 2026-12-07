@@ -50,8 +50,8 @@ Plain columns, in a new table `assistant_calls`:
 
 Indexed on `(library_id, client_id, at)`.
 
-Sealed `details`, AAD `scribe/assistant-call/v1|<libraryId>|<id>` so an entry cannot be moved to
-another row or library:
+Sealed `details`, AAD `<libraryId>/assistant-calls/<id>` (the shape of the other AADs) so an entry
+cannot be moved to another row or library:
 
 ```json
 {
@@ -73,6 +73,8 @@ another row or library:
   meeting. Titles are copied in, so the log still reads after a meeting is deleted. At most 100
   meetings per entry; `counts` keeps the true totals.
 - **`error`**: the `QueryError` message the assistant saw; nothing for `failed` (the vault never
+- **`requestedTool`**: for a tool the vault does not serve, the name asked for. The plain
+  `tool` column says `unknown`, since the name is the assistant's own text.
   tells the assistant why, and the log does not keep a stack either).
 
 ### When it is written
@@ -83,8 +85,7 @@ assistant can read a meeting without an entry. Sealing costs one AES-GCM pass ov
 
 ### Retention
 
-At most 90 days: entries older are deleted by the existing sweep-on-write at the token endpoint
-and once a day by a timer. A hard cap of 50,000 entries per library (the oldest go first) bounds
+At most 90 days: every write deletes entries older than that, and the routes never list them. A hard cap of 50,000 entries per library (the oldest go first) bounds
 a runaway assistant.
 
 ## 2. API

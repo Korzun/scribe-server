@@ -164,3 +164,12 @@ export type TokenWrapKind = 'code' | 'access' | 'refresh';
 export function tokenWrapAad(libraryId: string, kind: TokenWrapKind, hash: string): string {
   return `${libraryId}/mcp/${kind}/${hash}`;
 }
+
+/**
+ * AAD for one sealed assistant-call entry: `<libraryId>/assistant-calls/<id>`
+ * (assistant activity design §1), so an entry cannot be moved to another row.
+ * The browser opens it with the same string (`app/client/src/lib/seal.ts`).
+ */
+export function assistantCallAad(libraryId: string, id: string): string {
+  return `${libraryId}/assistant-calls/${id}`;
+}

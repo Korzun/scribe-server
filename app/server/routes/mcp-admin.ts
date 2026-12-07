@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { logger } from '../logger';
+import { listAssistants, listCalls } from '../mcp/activity';
 import {
   clientDisplay,
   createAuthorizationCode,
@@ -199,6 +200,32 @@ export function createMcpAdminRouter({
   router.get('/mcp/grants', auth, async (_req, res, next) => {
     try {
       res.json({ grants: await listGrants(prisma) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Assistant activity (design §2): who is or was connected, and each one's calls.
+  router.get('/mcp/assistants', auth, async (_req, res, next) => {
+    try {
+      res.json({ assistants: await listAssistants(prisma, now()) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/mcp/assistants/:clientId/calls', auth, async (req, res, next) => {
+    try {
+      const before = typeof req.query.before === 'string' ? req.query.before : undefined;
+      const limit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
+      res.json(
+        await listCalls(prisma, {
+          clientId: String(req.params.clientId),
+          before,
+          limit: limit !== undefined && Number.isFinite(limit) ? limit : undefined,
+          now: now(),
+        })
+      );
     } catch (err) {
       next(err);
     }
