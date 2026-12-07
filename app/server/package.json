@@ -13,7 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "oxlint && oxfmt --check \"**/*.ts\" && tsc --noEmit && tsc --noEmit -p tsconfig.test.json && npm run lint:cli",
-    "lint:cli": "tsc -p tsconfig.cli.json && cd ../../scripts && oxlint -c ../app/server/.oxlintrc.json vault-cli.ts export-mcp-conformance.ts && oxfmt --check vault-cli.ts export-mcp-conformance.ts",
+    "lint:cli": "tsc -p tsconfig.cli.json && cd ../../scripts && oxlint -c ../app/server/.oxlintrc.json vault-cli.ts export-mcp-conformance.ts seed-demo-meetings.ts && oxfmt --check vault-cli.ts export-mcp-conformance.ts seed-demo-meetings.ts",
     "lint:fix": "oxlint --fix && oxfmt \"**/*.ts\" && cd ../../scripts && oxlint --fix -c ../app/server/.oxlintrc.json vault-cli.ts export-mcp-conformance.ts && oxfmt vault-cli.ts export-mcp-conformance.ts",
     "vault": "tsx ../../scripts/vault-cli.ts",
     "conformance:export": "tsx ../../scripts/export-mcp-conformance.ts"

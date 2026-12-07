@@ -1,7 +1,8 @@
 {
   // Type-checks the scripts run with tsx from outside this project, so the
-  // build never ships them: the command-line client (`scripts/vault-cli.ts`)
-  // and the conformance exporter (`scripts/export-mcp-conformance.ts`). The
+  // build never ships them: the command-line client (`scripts/vault-cli.ts`),
+  // the conformance exporter (`scripts/export-mcp-conformance.ts`) and the
+  // demo seeder (`scripts/seed-demo-meetings.ts`). The
   // build config's `include` is this directory, and nothing in it imports
   // them. They import the shared client, the crypto and the conformance
   // modules from here, so those are checked again through them, against this
@@ -12,6 +13,10 @@
     "rootDir": "../..",
     "types": ["node"]
   },
-  "include": ["../../scripts/vault-cli.ts", "../../scripts/export-mcp-conformance.ts"],
+  "include": [
+    "../../scripts/vault-cli.ts",
+    "../../scripts/export-mcp-conformance.ts",
+    "../../scripts/seed-demo-meetings.ts"
+  ],
   "exclude": []
 }
