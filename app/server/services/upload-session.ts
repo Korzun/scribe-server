@@ -12,7 +12,6 @@ import { generateId } from '../utils/id';
 import type { BlobStore } from './blob-store';
 import { putBlob as realPutBlob, type BlobsDeps, type PutBlobInput, type PutResult } from './blobs';
 import { withKeyLock } from './keyed-lock';
-import { currentEpoch, VaultResetError, withVaultWriter } from './vault-gate';
 
 const log = logger('Uploads');
 
@@ -60,8 +59,6 @@ export type BeginInput = {
   partSize?: number;
   /** The precondition the completed blob is written with (see `putBlob`). */
   ifMatch: number | null;
-  /** The reset epoch the request authenticated in (`req.vaultEpoch`). */
-  epoch: number;
 };
 
 export type UploadInspection = {
@@ -121,26 +118,15 @@ const isEnoent = (err: unknown) => (err as NodeJS.ErrnoException).code === 'ENOE
  * The completion answer echoes the hash, and only on a match does the Mac
  * delete its WAVs: a wrong "yes" here is a recording lost for good.
  *
- * Parts never enter the vault gate (services/vault-gate.ts): a part is a
- * network body, and holding the gate for one would let a slow uplink stall a
- * keys-lost reset. Parts go straight to disk; `complete` assembles into a
- * temp file first and only then calls `putBlob`, so the gate is held for a
- * local disk-to-disk copy. (`putBlob` hashes the bytes again as it copies
- * them; the double hash is the price of reusing it unchanged.)
+ * Parts go straight to disk; `complete` assembles into a temp file first and
+ * only then calls `putBlob`, which copies it disk to disk. (`putBlob` hashes
+ * the bytes again as it copies them; the double hash is the price of reusing
+ * it unchanged.)
  *
- * The keys-lost reset: a session records the epoch its `begin` authenticated
- * in, and `begin` inserts under the gate, so no row of an old library can
- * land after the reset wiped the table. `writePart` and `complete` refuse a
- * session whose epoch has moved, and `complete` hands that epoch to
- * `putBlob`, whose gate re-checks it atomically with the write. The epoch
- * is persisted (`settings.reset_epoch`, see vault-gate.ts), so a session
- * outlives a restart with an epoch that still means the same library.
- *
- * Locks: `complete` and `abort` serialise per session on `upload:<id>`.
- * `complete` takes the gate (inside `putBlob`) while holding it, which is the
- * one place a keyed lock precedes the gate; it cannot deadlock, because
- * nothing that holds the gate (the sweep's `expire` included) ever waits for
- * an `upload:` key.
+ * Locks: `complete` and `abort` serialise per session on `upload:<id>`, and
+ * `complete` then takes the blob's kind lock inside `putBlob`. Nothing that
+ * holds a kind lock (the sweep's `expire` included) ever waits for an
+ * `upload:` key, so the two cannot deadlock.
  *
  * Nothing here logs a body or a blob: upload ids, part numbers, sizes and
  * outcomes only.
@@ -228,25 +214,20 @@ export function createUploadSessions({
       const id = generateId();
       const createdAt = now();
       const expiresAt = createdAt + ttlMs;
-      // Under the gate, with the request's epoch: a begin that authenticated
-      // before a reset can never insert its row after the reset's wipe.
-      await withVaultWriter(input.epoch, () =>
-        prisma.upload.create({
-          data: {
-            id,
-            deviceId: input.deviceId,
-            scope: input.scope,
-            kind: input.kind,
-            declaredSha256: input.sha256,
-            declaredSize: input.size,
-            partSize,
-            ifMatch: input.ifMatch,
-            epoch: input.epoch,
-            createdAt,
-            expiresAt,
-          },
-        })
-      );
+      await prisma.upload.create({
+        data: {
+          id,
+          deviceId: input.deviceId,
+          scope: input.scope,
+          kind: input.kind,
+          declaredSha256: input.sha256,
+          declaredSize: input.size,
+          partSize,
+          ifMatch: input.ifMatch,
+          createdAt,
+          expiresAt,
+        },
+      });
       log.info(
         `Upload ${id} begun: ${input.scope}/${input.kind}, ${input.size} bytes in ${partCount({ declaredSize: input.size, partSize })} parts of ${partSize}`
       );
@@ -260,10 +241,6 @@ export function createUploadSessions({
       if (row === null) {
         source.destroy();
         return 'not_found';
-      }
-      if (row.epoch !== currentEpoch()) {
-        source.destroy();
-        throw new VaultResetError();
       }
       if (!Number.isInteger(n) || n < 0 || n >= partCount(row)) {
         source.destroy();
@@ -318,12 +295,8 @@ export function createUploadSessions({
 
     async complete(id) {
       return withKeyLock(`upload:${id}`, async (): Promise<CompleteResult> => {
-        // Read before the row: if a reset lands after this, either the row is
-        // already gone, or `putBlob`'s gate refuses this epoch.
-        const epoch = currentEpoch();
         const row = await live(id);
         if (row === null) return { ok: false, reason: 'not_found' };
-        if (row.epoch !== epoch) throw new VaultResetError();
 
         const { missing } = await listParts(row);
         if (missing.length > 0) {
@@ -355,7 +328,6 @@ export function createUploadSessions({
             size: row.declaredSize,
             ifMatch: row.ifMatch,
             deviceId: row.deviceId,
-            epoch: row.epoch,
           });
           if (result.ok) {
             await prisma.upload.updateMany({ where: { id: row.id }, data: { completedAt: now() } });
@@ -368,8 +340,7 @@ export function createUploadSessions({
           }
           return result;
         } finally {
-          // `putBlob` never reads the stream when it refuses (conflict, 410,
-          // a reset), so it is closed here rather than left holding its fd.
+          // `putBlob` never reads the stream when it refuses (conflict, 410), so it is closed here rather than left holding its fd.
           source?.destroy();
           await fs.promises.rm(temp, { force: true });
         }
@@ -387,10 +358,8 @@ export function createUploadSessions({
       });
     },
 
-    // Runs inside the sweep, which holds the vault gate: it must never call
-    // `putBlob`, `deleteBlob` or `tombstoneMeeting` (the gate is not
-    // re-entrant), nor wait for an `upload:` lock (see above). It only drops
-    // rows and directories.
+    // Runs inside the sweep: it must never wait for an `upload:` lock (see
+    // above). It only drops rows and directories.
     async expire(at) {
       const due = await prisma.upload.findMany({
         where: { expiresAt: { lte: at } },
@@ -401,8 +370,8 @@ export function createUploadSessions({
         for (const { id } of due)
           await fs.promises.rm(dirFor(id), { recursive: true, force: true });
       }
-      // A directory with no row behind it: a session the keys-lost reset
-      // wiped, or a part that landed just after an abort. Its row is always
+      // A directory with no row behind it: a part that landed just after an
+      // abort, or one whose row expired. Its row is always
       // inserted before its directory is made, so a live session is never
       // mistaken for one.
       const names = await fs.promises.readdir(root).catch((err: unknown) => {

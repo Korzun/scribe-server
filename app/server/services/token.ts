@@ -29,33 +29,16 @@ export async function getOrCreateJwtSecret(prisma: PrismaClient): Promise<Buffer
 }
 
 /**
- * The live HS256 signing secret. Every sign and verify reads `current()`, so
- * `rotate()` invalidates every access token issued before it at once, `exp`
- * or not. The keys-lost reset (spec §9) rotates: a browser that was signed in
- * to the deleted library must not be signed in to the one created after it.
+ * The HS256 signing secret. Every sign and verify reads `current()`.
  */
 export type JwtSecret = {
   current(): Buffer;
-  /** Writes 32 fresh random bytes to `settings.jwt_secret`, then swaps the in-memory value. */
-  rotate(): Promise<Buffer>;
 };
 
 /** Loads (or, on first boot, creates) the stored secret and wraps it in a `JwtSecret`. */
 export async function createJwtSecret(prisma: PrismaClient): Promise<JwtSecret> {
-  let secret = await getOrCreateJwtSecret(prisma);
-  return {
-    current: () => secret,
-    async rotate() {
-      const next = crypto.randomBytes(32);
-      await prisma.setting.upsert({
-        where: { key: JWT_SECRET_KEY },
-        create: { key: JWT_SECRET_KEY, value: next.toString('hex') },
-        update: { value: next.toString('hex') },
-      });
-      secret = next;
-      return next;
-    },
-  };
+  const secret = await getOrCreateJwtSecret(prisma);
+  return { current: () => secret };
 }
 
 /**

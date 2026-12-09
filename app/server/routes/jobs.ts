@@ -49,7 +49,6 @@ export function createJobsRouter({ prisma, jwtSecret, now }: JobsRouterDeps): Ro
         meetingId: parsed.data.meetingId,
         reason: parsed.data.reason,
         requestedBy,
-        epoch: req.vaultEpoch,
       });
       if (result === null) {
         res.status(404).json({ error: 'Not found' });
@@ -71,7 +70,7 @@ export function createJobsRouter({ prisma, jwtSecret, now }: JobsRouterDeps): Ro
 
   router.post('/jobs/claim', device, async (req, res, next) => {
     try {
-      const job = await claimJob(deps, { deviceId: req.device!.id, epoch: req.vaultEpoch });
+      const job = await claimJob(deps, { deviceId: req.device!.id });
       if (job === null) {
         res.status(204).end();
         return;
@@ -92,7 +91,6 @@ export function createJobsRouter({ prisma, jwtSecret, now }: JobsRouterDeps): Ro
       const result = await heartbeatJob(deps, {
         id: String(req.params.id),
         deviceId: req.device!.id,
-        epoch: req.vaultEpoch,
       });
       if (!result.ok) {
         refuse(res, result.reason);
@@ -116,7 +114,6 @@ export function createJobsRouter({ prisma, jwtSecret, now }: JobsRouterDeps): Ro
         deviceId: req.device!.id,
         outcome: parsed.data.outcome,
         note: parsed.data.note,
-        epoch: req.vaultEpoch,
       });
       if (!result.ok) {
         refuse(res, result.reason);

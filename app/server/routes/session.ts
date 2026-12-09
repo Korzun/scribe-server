@@ -26,7 +26,6 @@ import {
   revokeRefreshToken,
   type JwtSecret,
 } from '../services/token';
-import { currentEpoch, withVaultWriter } from '../services/vault-gate';
 import type { AppConfig } from '../types';
 import { base64Bytes } from '../utils/base64-schema';
 
@@ -92,26 +91,16 @@ export function createSessionRouter({
 
   /**
    * Starts or continues the browser session, signs the access token and
-   * stores the refresh token under the vault gate, for the `epoch` the request
-   * started in: a keys-lost reset that landed while the credential was being
-   * checked refuses this (401) rather than minting a session, under the rotated
-   * secret, for the library after it. False when the session could not continue.
+   * stores the refresh token. False when the session could not continue.
    */
   async function issueTokens(
     res: Response,
-    epoch: number,
     session: () => Promise<string | null>
   ): Promise<boolean> {
-    const tokens = await withVaultWriter(epoch, async () => {
-      const sid = await session();
-      if (sid === null) return null;
-      return {
-        accessToken: signAccessToken(jwtSecret.current(), { owner: true, sid }, now() / 1000),
-        refreshToken: await createRefreshToken(prisma, now(), sid),
-      };
-    });
-    if (tokens === null) return false;
-    const { accessToken, refreshToken } = tokens;
+    const sid = await session();
+    if (sid === null) return false;
+    const accessToken = signAccessToken(jwtSecret.current(), { owner: true, sid }, now() / 1000);
+    const refreshToken = await createRefreshToken(prisma, now(), sid);
     res.cookie(REFRESH_COOKIE, refreshToken, {
       httpOnly: true,
       sameSite: 'strict',
@@ -129,7 +118,6 @@ export function createSessionRouter({
 
   router.post('/session', loginLimit, async (req, res, next) => {
     try {
-      const epoch = currentEpoch();
       const parsed = loginBody.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: 'Invalid request' });
@@ -152,7 +140,7 @@ export function createSessionRouter({
         log.info('Owner signed in');
         await deleteExpired(prisma, now());
         await sweepBrowserSessions(prisma, now());
-        await issueTokens(res, epoch, () => createBrowserSession(prisma, now()));
+        await issueTokens(res, () => createBrowserSession(prisma, now()));
       } finally {
         loginGuard.finish(attempt, ok, now());
       }
@@ -163,7 +151,6 @@ export function createSessionRouter({
 
   router.post('/session/refresh', async (req, res, next) => {
     try {
-      const epoch = currentEpoch();
       const raw = (req.cookies as Record<string, string> | undefined)?.[REFRESH_COOKIE];
       const reject = (): void => {
         clearRefreshCookie(res);
@@ -181,7 +168,7 @@ export function createSessionRouter({
       }
       // A refresh never starts a session: one that went idle (or never was)
       // ends here, signed out and locked together.
-      const continued = await issueTokens(res, epoch, () =>
+      const continued = await issueTokens(res, () =>
         continueBrowserSession(prisma, consumed.sessionId, now())
       );
       if (!continued) {

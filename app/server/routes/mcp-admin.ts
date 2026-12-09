@@ -17,7 +17,6 @@ import {
 import { ownerAuth } from '../middleware/owner-auth';
 import { getLibrary } from '../services/library';
 import type { JwtSecret } from '../services/token';
-import { withVaultWriter } from '../services/vault-gate';
 import { sealedWrap } from './library';
 
 const log = logger('McpAdminRoute');
@@ -163,7 +162,8 @@ export function createMcpAdminRouter({
       }
 
       const { codeHash, wrap } = data;
-      const granted = await withVaultWriter(req.vaultEpoch, async () => {
+      // The grant and its one-time code, or null when the code hash was seen before.
+      const grantWithCode = async () => {
         const grant = await upsertGrant(
           prisma,
           { libraryId: library.id, clientId: data.clientId, scopes },
@@ -188,7 +188,8 @@ export function createMcpAdminRouter({
           return null;
         }
         return grant;
-      });
+      };
+      const granted = await grantWithCode();
       if (granted === null) {
         res.status(400).json({ error: 'Invalid request' });
         return;

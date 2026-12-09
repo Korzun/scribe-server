@@ -27,7 +27,6 @@ import type { BlobStore } from './services/blob-store';
 import type { GarbageCollector } from './services/gc';
 import type { JwtSecret } from './services/token';
 import type { UploadSessions } from './services/upload-session';
-import { VaultResetError } from './services/vault-gate';
 import { AppConfig } from './types';
 import { APP_VERSION } from './utils/app-version';
 import { CLIENT_DIST_DIR, clientIndexExists, clientNotBuiltMessage } from './utils/client-dist';
@@ -37,7 +36,7 @@ const log = logger('Server');
 export type CreateServerDeps = {
   config: AppConfig;
   prisma: PrismaClient;
-  /** Signing secret for the owner's access tokens (rotated by the keys-lost reset). */
+  /** Signing secret for the owner's access tokens. */
   jwtSecret: JwtSecret;
   /** Content-addressed storage for sealed blobs, rooted at `config.blobsDir`. */
   blobStore: BlobStore;
@@ -97,10 +96,7 @@ export function createServer({
     })
   );
 
-  server.use(
-    '/api/v1',
-    createLibraryRouter({ prisma, jwtSecret, config, blobStore, gc, loginGuard, now })
-  );
+  server.use('/api/v1', createLibraryRouter({ prisma, jwtSecret, config, gc, loginGuard, now }));
   server.use('/api/v1', createLibraryBlobsRouter({ prisma, jwtSecret, blobStore, now }));
   server.use('/api/v1', createUploadsRouter({ prisma, uploads, now }));
   server.use('/api/v1', createDevicesRouter({ prisma, jwtSecret, config, loginGuard, now }));
@@ -151,12 +147,6 @@ export function createServer({
     }
     if (res.headersSent) {
       next(err);
-      return;
-    }
-    // The request's credential belonged to a library a keys-lost reset deleted
-    // while it was in flight (services/vault-gate.ts).
-    if (err instanceof VaultResetError) {
-      res.status(401).json({ error: 'Unauthorized' });
       return;
     }
     log.error(

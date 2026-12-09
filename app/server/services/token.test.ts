@@ -31,19 +31,11 @@ describe('getOrCreateJwtSecret', () => {
 });
 
 describe('createJwtSecret', () => {
-  it('starts from the stored secret, and rotate() changes current() and the settings row', async () => {
+  it('starts from the stored secret, and keeps it across loads', async () => {
     const stored = await getOrCreateJwtSecret(h.prisma);
     const secret = await createJwtSecret(h.prisma);
     expect(secret.current().equals(stored)).toBe(true);
-
-    const rotated = await secret.rotate();
-
-    expect(rotated).toHaveLength(32);
-    expect(rotated.equals(stored)).toBe(false);
-    expect(secret.current().equals(rotated)).toBe(true);
-    const row = await h.prisma.setting.findUnique({ where: { key: 'jwt_secret' } });
-    expect(row?.value).toBe(rotated.toString('hex'));
-    expect((await createJwtSecret(h.prisma)).current().equals(rotated)).toBe(true);
+    expect((await createJwtSecret(h.prisma)).current().equals(stored)).toBe(true);
   });
 });
 
