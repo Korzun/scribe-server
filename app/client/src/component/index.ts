@@ -8,6 +8,7 @@ export { DeviceRow } from './device-row';
 export { LibraryCard } from './library-card';
 export { LibraryLockCard } from './library-lock-card';
 export { MeetingRow } from './meeting-row';
+export { MeetingSearchBar } from './meeting-search-bar';
 export { RecoveryCodesCard } from './recovery-codes-card';
 export { SecretKeyCard } from './secret-key-card';
 export { StatusTip } from './status-tip';

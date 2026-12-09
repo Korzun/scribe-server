@@ -142,6 +142,69 @@ describe('MeetingsPage', () => {
     renderWithProviders(<MeetingsPage />, { libraryKey: unlocked });
     expect(await screen.findByText("Couldn't load meetings")).toBeInTheDocument();
   });
+
+  it('the search filters as you type, and Clear brings everything back', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<MeetingsPage />, { libraryKey: unlocked });
+    await screen.findByRole('link', { name: 'Open Standup' });
+    const field = screen.getByRole('combobox', { name: 'Search meetings' });
+
+    await user.type(field, 'timeline');
+    expect(screen.getByRole('link', { name: 'Open Standup' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Planning' })).not.toBeInTheDocument();
+
+    await user.clear(field);
+    await user.type(field, 'nothing like it');
+    expect(screen.getByText('No meetings match your search')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByRole('link', { name: 'Open Planning' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Standup' })).toBeInTheDocument();
+  });
+
+  it('picking a tag from the suggestions adds a chip that filters, and its × removes it', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<MeetingsPage />, { libraryKey: unlocked });
+    await screen.findByRole('link', { name: 'Open Planning' });
+    await user.click(screen.getByRole('combobox', { name: 'Search meetings' }));
+    // Only tags some meeting has are offered, grouped by tier.
+    expect(screen.getByRole('group', { name: 'Context' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: /Format Standup/ }));
+
+    expect(screen.getByText('Format')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Standup' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Planning' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remove the Format Standup filter' }));
+    expect(screen.getByRole('link', { name: 'Open Planning' })).toBeInTheDocument();
+  });
+
+  it('starts from tags in the address too', async () => {
+    renderWithProviders(<MeetingsPage />, {
+      libraryKey: unlocked,
+      initialEntries: ['/?tag=starter-work'],
+    });
+    expect(await screen.findByRole('link', { name: 'Open Standup' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Planning' })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Remove the Context Work filter' })
+    ).toBeInTheDocument();
+  });
+
+  it('starts from the search in the address', async () => {
+    renderWithProviders(<MeetingsPage />, {
+      libraryKey: unlocked,
+      initialEntries: ['/?q=planning'],
+    });
+    expect(await screen.findByRole('link', { name: 'Open Planning' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open Standup' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Search meetings' })).toHaveValue('planning');
+  });
+
+  it('locked, has no search', () => {
+    renderWithProviders(<MeetingsPage />);
+    expect(screen.queryByRole('combobox', { name: 'Search meetings' })).not.toBeInTheDocument();
+  });
 });
 
 describe('firstLine', () => {
