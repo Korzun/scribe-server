@@ -56,3 +56,11 @@ Object.defineProperty(globalThis, 'matchMedia', {
     dispatchEvent: () => false,
   }),
 });
+
+// jsdom has no IndexedDB: every test starts with a browser that remembers no
+// Secret Key, kept in memory instead.
+import { beforeEach } from 'vitest';
+
+import { memorySecretKeyStore, setSecretKeyStore } from './lib/secret-key-store';
+
+beforeEach(() => setSecretKeyStore(memorySecretKeyStore()));

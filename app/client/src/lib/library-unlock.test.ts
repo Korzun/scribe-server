@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fromBase64, toBase64 } from './bytes';
 import { memoryDeviceKeyStore } from './device-key';
 import {
-  lockLibrary,
   parkLibraryKey,
   resumeUnlock,
   unlockWithKek,
@@ -80,7 +79,9 @@ describe('library unlock', () => {
     same(await unlockWithKek(store, kek));
     expect(store.current).not.toBeNull();
     expect(store.current!.extractable).toBe(false);
-    same(await resumeUnlock(store));
+    const resumed = await resumeUnlock(store);
+    expect(resumed.kind).toBe('unlocked');
+    same(resumed.kind === 'unlocked' ? resumed.library : null);
   });
 
   it('parks only ciphertext: the vault never sees the key', async () => {
@@ -97,17 +98,16 @@ describe('library unlock', () => {
     expect(bundles.size).toBe(0);
   });
 
-  it('is locked with no device key (a new browser), even with a bundle parked', async () => {
+  it('is refused with no device key (a new browser), even with a bundle parked', async () => {
     await parkLibraryKey(memoryDeviceKeyStore(), { libraryId: LIBRARY_ID, libraryKey });
-    expect(await resumeUnlock(memoryDeviceKeyStore())).toBeNull();
+    expect(await resumeUnlock(memoryDeviceKeyStore())).toEqual({ kind: 'refused' });
   });
 
-  it('a refused bundle deletes the device key', async () => {
+  it('a bundle the vault no longer holds is refused', async () => {
     const store = memoryDeviceKeyStore();
     await unlockWithKek(store, kek);
-    bundles.clear(); // the vault locked it (idle hour)
-    expect(await resumeUnlock(store)).toBeNull();
-    expect(store.current).toBeNull();
+    bundles.clear(); // the vault ended the session (idle hour)
+    expect(await resumeUnlock(store)).toEqual({ kind: 'refused' });
   });
 
   it("another session's bundle does not open here", async () => {
@@ -116,16 +116,7 @@ describe('library unlock', () => {
     // The vault (wrongly) hands session s2 the bundle sealed for s1.
     bundles.set('s2', bundles.get('s1')!);
     setToken(tokenFor('s2'));
-    expect(await resumeUnlock(store)).toBeNull();
-    expect(store.current).toBeNull();
-  });
-
-  it('lock deletes the device key and the parked bundle', async () => {
-    const store = memoryDeviceKeyStore();
-    await unlockWithKek(store, kek);
-    await lockLibrary(store);
-    expect(store.current).toBeNull();
-    expect(bundles.size).toBe(0);
+    expect(await resumeUnlock(store)).toEqual({ kind: 'refused' });
   });
 
   it('parks nothing for a token from before sessions', async () => {
@@ -133,5 +124,12 @@ describe('library unlock', () => {
     const store = memoryDeviceKeyStore();
     expect(await parkLibraryKey(store, { libraryId: LIBRARY_ID, libraryKey })).toBe(false);
     expect(bundles.size).toBe(0);
+  });
+});
+
+describe('signing in', () => {
+  it('fails when the key cannot be parked, since a reload could not get it back', async () => {
+    setToken(makeJwt({ owner: true, exp: Math.floor(Date.now() / 1000) + 900 })); // no session
+    expect(await unlockWithKek(memoryDeviceKeyStore(), kek)).toBeNull();
   });
 });

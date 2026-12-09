@@ -15,7 +15,11 @@ describe('RecoveryCodesCard', () => {
   it('shows the count, with no password field until Regenerate opens the dialog', async () => {
     const user = userEvent.setup();
     renderWithProviders(
-      <RecoveryCodesCard remaining={3} remembered="A1-KEY" onChanged={vi.fn()} />
+      <RecoveryCodesCard
+        remaining={3}
+        remembered={{ type: 'secret' } as CryptoKey}
+        onChanged={vi.fn()}
+      />
     );
     expect(screen.getByText('3 remaining')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -30,7 +34,11 @@ describe('RecoveryCodesCard', () => {
     const onChanged = vi.fn();
     const user = userEvent.setup();
     renderWithProviders(
-      <RecoveryCodesCard remaining={3} remembered="A1-KEY" onChanged={onChanged} />
+      <RecoveryCodesCard
+        remaining={3}
+        remembered={{ type: 'secret' } as CryptoKey}
+        onChanged={onChanged}
+      />
     );
 
     await user.click(screen.getByRole('button', { name: 'Regenerate' }));

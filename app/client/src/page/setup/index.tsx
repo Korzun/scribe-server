@@ -6,10 +6,9 @@ import { useNavigate } from 'react-router';
 
 import { useSubmit } from '~/hook/use-submit';
 import { api, serverMessage } from '~/lib/api';
-import { rememberSecretKey } from '~/lib/secret-key-store';
 import { createLibrary, type Kit, KIT_FILE_NAME, kitFileText, prepareLibrary } from '~/lib/setup';
 import { extractAccessToken } from '~/lib/token';
-import { useAuth } from '~/provider/auth';
+import { useLibraryKey } from '~/provider/library-key';
 import { path } from '~/router';
 
 const MIN_SETUP_CODE_LENGTH = 12;
@@ -37,7 +36,7 @@ type Status = { libraryExists: boolean; version: string; publicUrl: string | nul
 export const SetupPage = () => {
   const navigate = useNavigate();
   const toast = useToast();
-  const { signIn } = useAuth();
+  const { signIn } = useLibraryKey();
 
   // null while GET /status is in flight.
   const [status, setStatus] = useState<Status | null>(null);
@@ -95,14 +94,16 @@ export const SetupPage = () => {
         body: JSON.stringify({ authKey: kit.authKey }),
       });
       const accessToken = session.ok ? extractAccessToken(session.body) : null;
-      rememberSecretKey(kit.secretKey);
       if (accessToken === null) {
         // The library exists; only the automatic sign-in failed.
         toast('Library created — sign in with your password and Secret Key', 'success');
         void navigate(path.login());
         return;
       }
-      signIn(accessToken);
+      if (!(await signIn(accessToken, kit.kek))) {
+        toast('Library created — sign in with your password and Secret Key', 'success');
+        void navigate(path.login());
+      }
       return;
     }
     switch (result.status) {

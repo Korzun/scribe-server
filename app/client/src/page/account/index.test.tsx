@@ -2,6 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { parseSecretKey } from '~/lib/codes';
+import { rememberSecretKey } from '~/lib/secret-key-store';
 import { renderWithProviders } from '~/test-utils';
 
 import { installFakeApi, json, library } from '../test-api';
@@ -11,24 +13,25 @@ const api = installFakeApi();
 afterEach(() => localStorage.clear());
 
 describe('AccountPage', () => {
-  it('shows a card per key, with the recovery codes left', async () => {
-    localStorage.setItem('scribe:secret-key', 'A1-AAISE-M2EKV-THPCE-ZVK54-ZXPO74');
+  it('shows the password and recovery code cards, and no Secret Key card', async () => {
     renderWithProviders(<AccountPage />, { auth: { signedIn: true } });
-    expect(screen.getByRole('button', { name: 'Change password' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Change password' })).toBeInTheDocument();
     expect(screen.getByText('Recovery codes')).toBeInTheDocument();
-    expect(screen.getByText('Secret Key')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Forget/ })).not.toBeInTheDocument();
     expect(await screen.findByText('3 remaining')).toBeInTheDocument();
   });
 
-  it('forgetting the Secret Key asks for it in the password and recovery code forms', async () => {
-    localStorage.setItem('scribe:secret-key', 'A1-AAISE-M2EKV-THPCE-ZVK54-ZXPO74');
-    const user = userEvent.setup();
+  it('asks for the Secret Key only when this browser remembers none', async () => {
     renderWithProviders(<AccountPage />, { auth: { signedIn: true } });
+    // The password form and the (mounted) recovery codes dialog.
+    expect(await screen.findAllByLabelText('Secret Key')).toHaveLength(2);
+  });
 
+  it('a remembered Secret Key fills in for the field', async () => {
+    await rememberSecretKey(parseSecretKey('A1-AAISE-M2EKV-THPCE-ZVK54-ZXPO74')!);
+    renderWithProviders(<AccountPage />, { auth: { signedIn: true } });
+    expect(await screen.findByRole('button', { name: 'Change password' })).toBeInTheDocument();
     expect(screen.queryAllByLabelText('Secret Key')).toHaveLength(0);
-    await user.click(screen.getByRole('button', { name: 'Forget on this browser' }));
-    expect(screen.getAllByLabelText('Secret Key')).toHaveLength(2);
-    expect(localStorage.getItem('scribe:secret-key')).toBeNull();
   });
 
   it('signs out', async () => {

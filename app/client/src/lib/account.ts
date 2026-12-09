@@ -45,6 +45,13 @@ const newSalt = () => crypto.getRandomValues(new Uint8Array(SALT_LENGTH));
  * the keys were wrong; anything else (no WebCrypto outside a secure context,
  * a malformed base64 field) means the browser cannot do this here.
  */
+/** The Secret Key as a flow takes it: typed text, or the key this browser remembers. */
+export type SecretKeyInput = string | CryptoKey;
+
+/** Typed text parsed to bytes (null when it is not a Secret Key); a remembered key as is. */
+export const readSecretKey = (input: SecretKeyInput): Uint8Array | CryptoKey | null =>
+  typeof input === 'string' ? parseSecretKey(input) : input;
+
 export async function guarded<T>(flow: () => Promise<ApiResult<T>>): Promise<ApiResult<T>> {
   try {
     return await flow();
@@ -56,7 +63,7 @@ export async function guarded<T>(flow: () => Promise<ApiResult<T>>): Promise<Api
 /** Derives the current keys and unwraps the Library Key; fails before any write. */
 export async function unlock(
   password: string,
-  secretKey: Uint8Array
+  secretKey: Uint8Array | CryptoKey
 ): Promise<ApiResult<Unlocked>> {
   const salts = await api<Salts>('/api/v1/library/salts');
   if (!salts.ok) return salts;
@@ -81,7 +88,7 @@ async function passwordMaterial(
   libraryId: string,
   libraryKey: Uint8Array,
   newPassword: string,
-  secretKey: Uint8Array
+  secretKey: Uint8Array | CryptoKey
 ): Promise<PasswordMaterial> {
   const salt = newSalt();
   const { kek, authKey } = await deriveAccountKeys({
@@ -104,9 +111,9 @@ export async function changePassword({
 }: {
   currentPassword: string;
   newPassword: string;
-  secretKey: string;
+  secretKey: SecretKeyInput;
 }): Promise<ApiResult<void>> {
-  const secretKey = parseSecretKey(secretKeyText);
+  const secretKey = readSecretKey(secretKeyText);
   if (secretKey === null) return INVALID_SECRET_KEY;
   return guarded(async () => {
     const unlocked = await unlock(currentPassword, secretKey);
@@ -126,9 +133,9 @@ export async function regenerateRecoveryCodes({
   secretKey: secretKeyText,
 }: {
   password: string;
-  secretKey: string;
+  secretKey: SecretKeyInput;
 }): Promise<ApiResult<string[]>> {
-  const secretKey = parseSecretKey(secretKeyText);
+  const secretKey = readSecretKey(secretKeyText);
   if (secretKey === null) return INVALID_SECRET_KEY;
   return guarded(async () => {
     const unlocked = await unlock(password, secretKey);
@@ -162,12 +169,12 @@ export async function recover({
   newPassword,
 }: {
   code: string;
-  secretKey: string;
+  secretKey: SecretKeyInput;
   newPassword: string;
 }): Promise<ApiResult<void>> {
   const code = parseRecoveryCode(codeText);
   if (code === null) return INVALID_RECOVERY_CODE;
-  const secretKey = parseSecretKey(secretKeyText);
+  const secretKey = readSecretKey(secretKeyText);
   if (secretKey === null) return INVALID_SECRET_KEY;
   return guarded(async () => {
     const salts = await api<Salts>('/api/v1/library/salts');
@@ -191,10 +198,3 @@ export async function recover({
     });
   });
 }
-
-/** The keys-lost path: deletes the library outright, proven by the setup code from Home Assistant. */
-export const resetLibrary = ({ setupCode }: { setupCode: string }): Promise<ApiResult<void>> =>
-  api<void>('/api/v1/library', {
-    method: 'DELETE',
-    body: JSON.stringify({ setupCode, confirm: 'DELETE' }),
-  });

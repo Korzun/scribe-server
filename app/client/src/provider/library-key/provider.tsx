@@ -2,49 +2,39 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { indexedDbDeviceKeyStore, type DeviceKeyStore } from '../../lib/device-key';
 import {
-  lockLibrary,
   reportActivity,
   resumeUnlock,
   unlockWithKek,
-  unlockWithPassword,
   type UnlockedLibrary,
 } from '../../lib/library-unlock';
 import { useAuth } from '../auth';
-import { Context, type LibraryKeyContext, type LibraryKeyState, type LockReason } from './context';
+import { Context, type LibraryKeyContext, type LibraryKeyState } from './context';
 
-/** How long a browser stays unlocked with no input from the owner (the vault's limit too). */
-export const IDLE_LOCK_MS = 60 * 60 * 1000;
+/** How long a browser stays signed in, and so unlocked, with no input (the vault's limit too). */
+export const SESSION_IDLE_MS = 60 * 60 * 1000;
 /**
  * The owner's last input in any Scribe tab, shared through localStorage so
- * one busy tab keeps its idle siblings unlocked. A time, not a secret.
+ * one busy tab keeps its idle siblings signed in. A time, not a secret.
  */
 export const LAST_ACTIVITY_KEY = 'scribe:last-activity';
+/**
+ * Set by the tab that is signing in until its key is parked, so a sibling
+ * tab that sees the new token waits for it rather than asking the vault for a
+ * key that is not there yet (which would end the new session).
+ */
+export const SIGNING_IN_KEY = 'scribe:signing-in';
+const SIGNING_IN_GRACE_MS = 60_000;
 const CHANNEL = 'scribe:library-key';
 // Input is noted in storage at most this often, and reported to the vault at
-// most every five minutes: the vault may lock up to that much early, never late.
+// most every five minutes: the vault may sign out up to that much early, never late.
 const NOTE_EVERY_MS = 15_000;
 const REPORT_EVERY_MS = 5 * 60_000;
 const CHECK_EVERY_MS = 60_000;
 const INPUT_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'] as const;
 
-/**
- * Why this browser last locked, kept across reloads and shared by its tabs so
- * the Unlock screen can say so. Cleared on unlocking and on signing out.
- */
-export const LOCK_REASON_KEY = 'scribe:lock-reason';
+type Message = { type: 'unlocked' };
 
-const locked = (reason: LockReason): LibraryKeyState => ({ status: 'locked', reason });
-const NEW_SIGN_IN = locked('new');
-
-const rememberReason = (reason: LockReason) => localStorage.setItem(LOCK_REASON_KEY, reason);
-const forgetReason = () => localStorage.removeItem(LOCK_REASON_KEY);
-const rememberedReason = (): LockReason | null => {
-  const value = localStorage.getItem(LOCK_REASON_KEY);
-  return value === 'idle' || value === 'manual' || value === 'ended' ? value : null;
-};
-
-type Message = { type: 'locked'; reason: LockReason } | { type: 'unlocked' };
-
+const CHECKING: LibraryKeyState = { status: 'checking' };
 const readLastActivity = (): number => Number(localStorage.getItem(LAST_ACTIVITY_KEY)) || 0;
 
 export type LibraryKeyProviderProps = {
@@ -56,18 +46,20 @@ export type LibraryKeyProviderProps = {
 };
 
 /**
- * Holds the Library Key for this tab (web library design §1): unlocked from
- * the password, or resumed from the bundle the vault parks for this browser
- * session; dropped on sign-out, on Lock, and after an hour with no input in
- * any tab. Tabs keep each other in step over a BroadcastChannel.
+ * Holds the Library Key for this tab (web library design §1), and makes being
+ * signed in and having it one state: sign-in unlocks, a reload resumes from
+ * the bundle the vault parks for this browser session, and whenever the key
+ * cannot be had (refused on resume, or an hour with no input in any tab) the
+ * browser is signed out. Tabs follow each other through the stored token and
+ * a BroadcastChannel.
  */
 export const LibraryKeyProvider = ({
   children,
   store = indexedDbDeviceKeyStore,
   now = Date.now,
 }: LibraryKeyProviderProps) => {
-  const { signedIn, loading } = useAuth();
-  const [state, setState] = useState<LibraryKeyState>({ status: 'checking' });
+  const { signedIn, loading, signIn: storeToken, signOut } = useAuth();
+  const [state, setState] = useState<LibraryKeyState>(CHECKING);
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
@@ -78,8 +70,8 @@ export const LibraryKeyProvider = ({
   const channel = useRef<BroadcastChannel | null>(null);
   const lastReport = useRef(0);
   const lastNote = useRef(0);
-  // A sign-in handing over its kek; the resume its new session triggers yields to it.
-  const adopting = useRef(false);
+  // This tab is signing in; the resume its new token triggers yields to it.
+  const signingIn = useRef(false);
 
   const post = (message: Message) => channel.current?.postMessage(message);
 
@@ -93,103 +85,93 @@ export const LibraryKeyProvider = ({
     [now]
   );
 
-  const resume = useCallback(() => {
-    if (adopting.current) return;
+  /** Signs this browser out for `reason`: every tab follows the cleared token. */
+  const endSession = useCallback(async () => {
     const mine = ++generation.current;
+    setState(CHECKING);
+    await store.delete();
+    // A sign-in that started meanwhile owns the browser now: signing out
+    // here would end its new session, not the one that was refused.
+    if (mine !== generation.current) return;
+    await signOut();
+  }, [store, signOut]);
+
+  const resume = useCallback(() => {
+    if (signingIn.current) return;
+    const mine = ++generation.current;
+    setState(CHECKING);
     void (async () => {
-      // Whether this browser held a key to resume with: without one it never
-      // unlocked under this sign-in; with one the vault refused it.
-      const hadKey = (await store.get()) !== null;
-      const library = await resumeUnlock(store);
+      const result = await resumeUnlock(store);
       if (mine !== generation.current) return;
-      if (library !== null) {
-        forgetReason();
-        setState({ status: 'unlocked', library });
+      if (result.kind === 'unlocked') {
+        setState({ status: 'unlocked', library: result.library });
         return;
       }
-      const idle = now() - readLastActivity() >= IDLE_LOCK_MS;
-      const reason: LockReason = rememberedReason() ?? (!hadKey ? 'new' : idle ? 'idle' : 'ended');
-      if (reason !== 'new') rememberReason(reason);
-      setState(locked(reason));
+      if (result.kind === 'unreachable') {
+        setState({ status: 'unreachable' });
+        return;
+      }
+      await endSession();
     })();
-  }, [store, now]);
+  }, [store, endSession]);
 
-  const lockFor = useCallback(
-    async (reason: LockReason) => {
-      ++generation.current;
-      rememberReason(reason);
-      setState(locked(reason));
-      post({ type: 'locked', reason });
-      await lockLibrary(store);
-    },
-    [store]
-  );
-  const lock = useCallback(() => lockFor('manual'), [lockFor]);
-
-  const unlock = useCallback<LibraryKeyContext['unlock']>(
-    async (password, secretKey) => {
-      const result = await unlockWithPassword(store, password, secretKey);
-      if (!result.ok) return result;
-      ++generation.current;
-      forgetReason();
-      becomeUnlocked(result.body);
-      post({ type: 'unlocked' });
-      return { ok: true, status: 200, body: undefined };
-    },
-    [store, becomeUnlocked]
-  );
-
-  const adoptKek = useCallback(
-    async (kek: Uint8Array) => {
+  const signIn = useCallback<LibraryKeyContext['signIn']>(
+    async (accessToken, kek) => {
       const mine = ++generation.current;
-      adopting.current = true;
-      setState({ status: 'checking' });
-      let library;
+      signingIn.current = true;
+      localStorage.setItem(SIGNING_IN_KEY, String(now()));
+      setState(CHECKING);
+      storeToken(accessToken);
+      let library: UnlockedLibrary | null;
       try {
         library = await unlockWithKek(store, kek);
       } finally {
-        adopting.current = false;
+        signingIn.current = false;
+        localStorage.removeItem(SIGNING_IN_KEY);
       }
-      if (mine !== generation.current) return;
+      if (mine !== generation.current) return false;
       if (library === null) {
-        setState(NEW_SIGN_IN);
-        return;
+        await endSession();
+        return false;
       }
-      forgetReason();
       becomeUnlocked(library);
       post({ type: 'unlocked' });
+      return true;
     },
-    [store, becomeUnlocked]
+    [storeToken, store, now, endSession, becomeUnlocked]
   );
 
-  // Signed in: ask the vault for the parked key. Signed out: the session and
-  // its bundle are gone; the device key can never open anything again.
+  // Signed in: get the key, unless another tab is still parking it (its
+  // broadcast brings this tab along). Signed out: the device key can never
+  // open anything again.
   useEffect(() => {
     if (loading) return;
     if (signedIn) {
+      // Already holding the key (this tab just signed in): nothing to resume.
+      if (stateRef.current.status === 'unlocked') return;
+      const since = Number(localStorage.getItem(SIGNING_IN_KEY)) || 0;
+      const wait = since + SIGNING_IN_GRACE_MS - now();
+      if (!signingIn.current && wait > 0) {
+        setState(CHECKING);
+        const timer = setTimeout(resume, wait);
+        return () => clearTimeout(timer);
+      }
       resume();
       return;
     }
     const mine = ++generation.current;
-    // The next sign-in starts fresh: it unlocks by itself.
-    forgetReason();
     void store.delete().then(() => {
-      if (mine === generation.current) setState(NEW_SIGN_IN);
+      if (mine === generation.current) setState(CHECKING);
     });
-  }, [signedIn, loading, resume, store]);
+  }, [signedIn, loading, resume, store, now]);
 
-  // Sibling tabs: a lock anywhere locks here; an unlock anywhere is worth a resume.
+  // Sibling tabs: an unlock anywhere is worth a resume here.
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const ch = new BroadcastChannel(CHANNEL);
     channel.current = ch;
     ch.onmessage = (event: MessageEvent<Message>) => {
-      if (event.data.type === 'locked') {
-        ++generation.current;
-        setState(locked(event.data.reason));
-      } else if (event.data.type === 'unlocked' && stateRef.current.status !== 'unlocked') {
-        resume();
-      }
+      if (event.data.type === 'unlocked' && stateRef.current.status !== 'unlocked') resume();
     };
     return () => {
       ch.close();
@@ -197,7 +179,7 @@ export const LibraryKeyProvider = ({
     };
   }, [resume]);
 
-  // Input keeps the library unlocked: noted for every tab, reported to the vault.
+  // Input keeps the browser signed in: noted for every tab, reported to the vault.
   useEffect(() => {
     if (!signedIn) return;
     const onInput = () => {
@@ -219,11 +201,11 @@ export const LibraryKeyProvider = ({
     };
   }, [signedIn, now]);
 
-  // An open tab locks itself after the idle hour, without waiting for a request.
+  // An open tab signs itself out after the idle hour, without waiting for a request.
   useEffect(() => {
     if (state.status !== 'unlocked') return;
     const check = () => {
-      if (now() - readLastActivity() >= IDLE_LOCK_MS) void lockFor('idle');
+      if (now() - readLastActivity() >= SESSION_IDLE_MS) void endSession();
     };
     const timer = setInterval(check, CHECK_EVERY_MS);
     // A background tab's timers are throttled: check again on coming back.
@@ -235,14 +217,10 @@ export const LibraryKeyProvider = ({
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [state.status, lockFor, now]);
+  }, [state.status, endSession, now]);
 
-  // Signed out reads as locked at once; the key leaves memory as soon as the
-  // device key is gone (the effect above).
-  const visible: LibraryKeyState = !loading && !signedIn ? NEW_SIGN_IN : state;
-  const value = useMemo<LibraryKeyContext>(
-    () => ({ state: visible, unlock, adoptKek, lock }),
-    [visible, unlock, adoptKek, lock]
-  );
+  // Signed out, the key is gone from this tab at once.
+  const visible: LibraryKeyState = !loading && !signedIn ? CHECKING : state;
+  const value = useMemo<LibraryKeyContext>(() => ({ state: visible, signIn }), [visible, signIn]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 };

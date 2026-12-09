@@ -6,7 +6,10 @@ import { renderWithProviders } from '~/test-utils';
 
 import { RegenerateCodesModal, SAVE_FIRST, WARNING } from './index';
 
-const SECRET_KEY = 'A1-AAISE-M2EKV-THPCE-ZVK54-ZXPO74';
+/** A remembered Secret Key: a key the browser cannot read back, so any CryptoKey stands in. */
+const SECRET_KEY = { type: 'secret' } as CryptoKey;
+/** A Secret Key as typed, when this browser remembers none. */
+const TYPED_KEY = 'A1-AAISE-M2EKV-THPCE-ZVK54-ZXPO74';
 const CODES = Array.from({ length: 10 }, (_, i) => `CODE-${i}AAA-BBBB-CCCC`);
 
 const mocks = vi.hoisted(() => ({ regenerateRecoveryCodes: vi.fn() }));
@@ -17,7 +20,7 @@ afterEach(() => vi.restoreAllMocks());
 const escape = () =>
   fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
 
-const setup = (remembered: string | null = SECRET_KEY) => {
+const setup = (remembered: CryptoKey | null = SECRET_KEY) => {
   const onClose = vi.fn();
   const onRegenerated = vi.fn();
   const user = userEvent.setup();
@@ -152,12 +155,12 @@ describe('RegenerateCodesModal', () => {
       'aria-disabled',
       'true'
     );
-    await user.type(screen.getByLabelText('Secret Key'), SECRET_KEY);
+    await user.type(screen.getByLabelText('Secret Key'), TYPED_KEY);
     await user.click(screen.getByRole('button', { name: 'Regenerate' }));
     await waitFor(() =>
       expect(mocks.regenerateRecoveryCodes).toHaveBeenCalledWith({
         password: 'pw',
-        secretKey: SECRET_KEY,
+        secretKey: TYPED_KEY,
       })
     );
   });

@@ -6,7 +6,10 @@ import { renderWithProviders } from '~/test-utils';
 
 import { ChangePasswordCard, MISMATCH } from './index';
 
-const SECRET_KEY = 'A1-AAISE-M2EKV-THPCE-ZVK54-ZXPO74';
+/** A remembered Secret Key: a key the browser cannot read back, so any CryptoKey stands in. */
+const SECRET_KEY = { type: 'secret' } as CryptoKey;
+/** A Secret Key as typed, when this browser remembers none. */
+const TYPED_KEY = 'A1-AAISE-M2EKV-THPCE-ZVK54-ZXPO74';
 
 const mocks = vi.hoisted(() => ({ navigate: vi.fn(), changePassword: vi.fn() }));
 vi.mock('react-router', async (orig) => ({
@@ -60,14 +63,14 @@ describe('ChangePasswordCard', () => {
     await user.type(screen.getByLabelText('New'), 'n');
     await user.type(screen.getByLabelText('Confirm'), 'n');
     expect(submit()).toHaveAttribute('aria-disabled', 'true');
-    await user.type(screen.getByLabelText('Secret Key'), SECRET_KEY);
+    await user.type(screen.getByLabelText('Secret Key'), TYPED_KEY);
     await user.click(submit());
 
     expect(await screen.findByText('Invalid credentials')).toBeInTheDocument();
     expect(mocks.changePassword).toHaveBeenCalledWith({
       currentPassword: 'old',
       newPassword: 'n',
-      secretKey: SECRET_KEY,
+      secretKey: TYPED_KEY,
     });
     expect(mocks.navigate).not.toHaveBeenCalled();
   });

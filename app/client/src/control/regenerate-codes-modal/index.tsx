@@ -11,7 +11,7 @@ import { keyFailure } from '~/lib/key-failure';
 export type RegenerateCodesModalProps = {
   open: boolean;
   /** The Secret Key this browser remembers; null asks for it in the form. */
-  remembered: string | null;
+  remembered: CryptoKey | null;
   /** Closes it; only offered while the password step runs nothing, or once the codes are saved. */
   onClose: () => void;
   /** New codes were made: the old ones no longer work. */

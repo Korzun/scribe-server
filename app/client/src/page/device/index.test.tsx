@@ -139,10 +139,10 @@ describe('DevicePage', () => {
     expect(api.calls(`${ACTIVITY}?limit=200&before=42`, 'GET')).toHaveLength(1);
   });
 
-  it('locked, asks to unlock instead of listing writes', async () => {
-    renderPage('d1', { state: { status: 'locked', reason: 'idle' } });
+  it('with the vault unreachable, says so instead of listing writes', async () => {
+    renderPage('d1', { state: { status: 'unreachable' } });
     expect(await screen.findByRole('heading', { level: 1, name: 'Work Mac' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Unlock' })).toBeInTheDocument();
+    expect(screen.getByText("Couldn't reach the vault")).toBeInTheDocument();
     expect(api.calls(ACTIVITY, 'GET')).toHaveLength(0);
   });
 

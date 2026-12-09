@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { PasswordPromptModal, type PasswordPromptValues } from '~/control';
+import { useRememberedSecretKey } from '~/hook/use-remembered-secret-key';
 import {
   approveConnection,
   denyConnection,
@@ -13,7 +14,6 @@ import {
   type ConsentClient,
 } from '~/lib/connect';
 import { keyFailure } from '~/lib/key-failure';
-import { recallSecretKey, rememberSecretKey } from '~/lib/secret-key-store';
 
 export const INVALID_LINK = 'This connection link is invalid.';
 export const LEAD =
@@ -45,7 +45,7 @@ export const ConnectPage = () => {
   const request = useMemo(() => readConsentRequest(params), [params]);
 
   const [client, setClient] = useState<ClientState>({ status: 'loading' });
-  const [remembered] = useState<string | null>(() => recallSecretKey());
+  const remembered = useRememberedSecretKey();
   const [prompting, setPrompting] = useState(false);
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
 
@@ -74,7 +74,6 @@ export const ConnectPage = () => {
       toast(keyFailure(result), 'error');
       return;
     }
-    if (remembered === null) rememberSecretKey(result.body.secretKey);
     window.location.assign(result.body.redirectUrl);
   };
 

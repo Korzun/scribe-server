@@ -4,10 +4,10 @@ import { useToast } from '@korzun/design/toast';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { useRememberedSecretKey } from '~/hook/use-remembered-secret-key';
 import { useSubmit } from '~/hook/use-submit';
 import { recover } from '~/lib/account';
 import { serverMessage } from '~/lib/api';
-import { recallSecretKey } from '~/lib/secret-key-store';
 import { path } from '~/router';
 
 const NEEDS_SECRET_KEY =
@@ -23,14 +23,15 @@ export const RecoverPage = () => {
   const navigate = useNavigate();
   const toast = useToast();
   const [code, setCode] = useState<string | undefined>();
-  const [secretKey, setSecretKey] = useState<string | undefined>(
-    () => recallSecretKey() ?? undefined
-  );
+  const [secretKey, setSecretKey] = useState<string | undefined>();
+  // The Secret Key this browser remembers stands in for the field.
+  const remembered = useRememberedSecretKey();
   const [newPassword, setNewPassword] = useState<string | undefined>();
   const [confirm, setConfirm] = useState<string | undefined>();
   const [mismatch, setMismatch] = useState(false);
 
-  const incomplete = !code || !secretKey || !newPassword || !confirm;
+  const key = remembered ?? secretKey;
+  const incomplete = !code || !key || !newPassword || !confirm;
 
   const [submitAction, isPending] = useSubmit(async () => {
     if ((newPassword ?? '') !== (confirm ?? '')) {
@@ -38,7 +39,7 @@ export const RecoverPage = () => {
       return;
     }
     if (incomplete) return;
-    const result = await recover({ code, secretKey, newPassword });
+    const result = await recover({ code, secretKey: key, newPassword });
     if (result.ok) {
       toast('Password set — sign in with it now', 'success');
       void navigate(path.login());
@@ -83,14 +84,16 @@ export const RecoverPage = () => {
                 onChange={setCode}
                 value={code}
               />
-              <TextInput
-                placeholder="Secret Key"
-                name="secretKey"
-                autoCapitalize="characters"
-                autoComplete="off"
-                onChange={setSecretKey}
-                value={secretKey}
-              />
+              {remembered === null && (
+                <TextInput
+                  placeholder="Secret Key"
+                  name="secretKey"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  onChange={setSecretKey}
+                  value={secretKey}
+                />
+              )}
               <TextInput
                 placeholder="New password"
                 name="newPassword"

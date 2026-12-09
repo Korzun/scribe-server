@@ -9,7 +9,8 @@ import {
   SpeakerRoster,
   TagChips,
   TranscriptLine,
-  UnlockCard,
+  UnreachableState,
+  LoadingState,
 } from '~/component';
 import { orderedTags, sameRef, type SpeakerRef, type TagListFile } from '~/lib/artifacts';
 import { loadMeetingJobs, type Job } from '~/lib/dashboard';
@@ -23,7 +24,6 @@ import {
   type RosterEntry,
   type SummaryDisplay,
 } from '~/lib/meeting-view';
-import { recallSecretKey } from '~/lib/secret-key-store';
 import {
   positionAt,
   segments as layOut,
@@ -310,14 +310,8 @@ export const MeetingPage = () => {
   const [title, setTitle] = useState<string | null>(null);
   return (
     <Page documentTitle={title ?? 'Meeting'} back={path.home()} backLabel="Meetings" bottomNav>
-      {state.status === 'checking' && (
-        <Space justify="center">
-          <Spinner />
-        </Space>
-      )}
-      {state.status === 'locked' && (
-        <UnlockCard remembered={recallSecretKey()} reason={state.reason} />
-      )}
+      {state.status === 'checking' && <LoadingState />}
+      {state.status === 'unreachable' && <UnreachableState />}
       {state.status === 'unlocked' && (
         <MeetingView library={state.library} id={id} onTitle={setTitle} />
       )}

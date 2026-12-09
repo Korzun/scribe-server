@@ -8,7 +8,7 @@ export type RecoveryCodesCardProps = {
   /** Undefined while the library loads. */
   remaining?: number;
   /** The Secret Key this browser remembers; null asks for it in the dialog. */
-  remembered: string | null;
+  remembered: CryptoKey | null;
   /** Asks the page to refetch the count after new codes were made. */
   onChanged: () => void;
 };

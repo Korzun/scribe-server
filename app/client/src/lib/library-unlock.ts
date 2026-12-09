@@ -5,11 +5,12 @@
  * browser session; a reload or a new tab asks the vault for it back and opens
  * it with the device key. The vault holds a bundle it cannot open, this
  * browser a key that opens nothing without the vault, and the vault releases
- * the bundle only to this session, only within the idle hour.
+ * the bundle only to this session, only while it is live. Signed in and
+ * unlocked are one state: a browser that cannot get its key back is signed
+ * out, and the idle hour that signs it out also locks it.
  *
  * No logging lives here: nothing may ever emit a key.
  */
-import { guarded, unlock } from './account';
 import { api, type ApiResult } from './api';
 import { fromBase64, toBase64 } from './bytes';
 import { newDeviceKey, type DeviceKeyStore } from './device-key';
@@ -27,9 +28,9 @@ const currentSessionId = (): string | null => {
 };
 
 /**
- * Seals the key under a new device key and parks it with this session. Best
- * effort: the tab that just unlocked stays unlocked whatever happens here; a
- * failure only means a reload asks for the password again.
+ * Seals the key under a new device key and parks it with this session. False
+ * when it could not: a session without its bundle cannot reload, so sign-in
+ * treats that as a failure.
  */
 export async function parkLibraryKey(
   store: DeviceKeyStore,
@@ -53,22 +54,10 @@ export async function parkLibraryKey(
   }
 }
 
-/** The password unlock: derive, unwrap, then park for reloads. */
-export async function unlockWithPassword(
-  store: DeviceKeyStore,
-  password: string,
-  secretKey: Uint8Array
-): Promise<ApiResult<UnlockedLibrary>> {
-  const unlocked = await guarded(() => unlock(password, secretKey));
-  if (!unlocked.ok) return unlocked;
-  const { libraryId, libraryKey } = unlocked.body;
-  await parkLibraryKey(store, { libraryId, libraryKey });
-  return { ok: true, status: 200, body: { libraryId, libraryKey } };
-}
-
 /**
- * Sign-in already derived the key-encryption key: unwrap with it rather than
- * run the slow derivation twice. Null when the wrap does not open.
+ * Sign-in (and setup) already derived the key-encryption key: unwrap with it
+ * rather than run the slow derivation twice, and park the key for reloads.
+ * Null when the wrap does not open or the key could not be parked.
  */
 export async function unlockWithKek(
   store: DeviceKeyStore,
@@ -83,7 +72,7 @@ export async function unlockWithKek(
       fromBase64(library.body.passwordWrap),
       keyWrapAad(libraryId, 'password')
     );
-    await parkLibraryKey(store, { libraryId, libraryKey });
+    if (!(await parkLibraryKey(store, { libraryId, libraryKey }))) return null;
     return { libraryId, libraryKey };
   } catch {
     return null;
@@ -91,22 +80,27 @@ export async function unlockWithKek(
 }
 
 /**
- * A reload or a new tab: the parked key back, or null (locked). A refusal
- * (idle past the hour, locked, another session) deletes the device key,
- * which can never open anything again; a network failure keeps it.
+ * What a reload or a new tab finds: the parked key back; `refused`, when this
+ * browser cannot have it (no device key here, the session idle or ended, or a
+ * bundle the key cannot open), which means signing out; or `unreachable`,
+ * when the vault could not be asked, which keeps everything for a retry.
  */
-export async function resumeUnlock(store: DeviceKeyStore): Promise<UnlockedLibrary | null> {
+export type ResumeResult =
+  | { kind: 'unlocked'; library: UnlockedLibrary }
+  | { kind: 'refused' }
+  | { kind: 'unreachable' };
+
+export async function resumeUnlock(store: DeviceKeyStore): Promise<ResumeResult> {
   const deviceKey = await store.get();
-  if (deviceKey === null) return null;
+  if (deviceKey === null) return { kind: 'refused' };
   const res = await api<{ bundle: string }>(UNLOCK_PATH);
-  if (!res.ok) {
-    if (res.status === 404 || res.status === 403) await store.delete();
-    return null;
-  }
+  if (!res.ok)
+    return res.status === 0 || res.status >= 500 ? { kind: 'unreachable' } : { kind: 'refused' };
   // Read after the request: a 401 there refreshed the token (same session).
   const sessionId = currentSessionId();
+  if (sessionId === null) return { kind: 'refused' };
   const library = await api<{ id: string }>('/api/v1/library');
-  if (sessionId === null || !library.ok) return null;
+  if (!library.ok) return { kind: 'unreachable' };
   try {
     const libraryId = library.body.id;
     const libraryKey = await open(
@@ -114,18 +108,10 @@ export async function resumeUnlock(store: DeviceKeyStore): Promise<UnlockedLibra
       fromBase64(res.body.bundle),
       unlockBundleAad(libraryId, sessionId)
     );
-    return { libraryId, libraryKey };
+    return { kind: 'unlocked', library: { libraryId, libraryKey } };
   } catch {
-    // A bundle this key cannot open is useless to keep on either side.
-    await lockLibrary(store);
-    return null;
+    return { kind: 'refused' };
   }
-}
-
-/** Locks this browser: the vault drops the bundle, this browser the device key. */
-export async function lockLibrary(store: DeviceKeyStore): Promise<void> {
-  await store.delete();
-  await api(UNLOCK_PATH, { method: 'DELETE' });
 }
 
 /** Tells the vault the owner is here, moving the idle hour. */

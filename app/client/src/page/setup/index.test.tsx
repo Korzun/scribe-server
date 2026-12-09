@@ -2,17 +2,18 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { loadSecretKey } from '~/lib/secret-key-store';
 import type { Kit } from '~/lib/setup';
 import { renderWithProviders } from '~/test-utils';
 
 import { SetupPage } from './index';
 
-const SECRET_KEY_STORAGE = 'scribe:secret-key';
 const SETUP_CODE = 'a-long-setup-code';
 const PASSWORD = 'correct horse battery staple';
 
 const KIT: Kit = {
   libraryId: '0b8e6b1c-3a7a-4c7e-9a2f-5d2b4e8f1c11',
+  kek: new Uint8Array(32),
   secretKey: 'A1-AAISE-M2EKV-THPCE-ZVK54-ZXPO74',
   recoveryCodes: Array.from(
     { length: 10 },
@@ -181,9 +182,9 @@ describe('SetupPage', () => {
     click.mockRestore();
   });
 
-  it('creates the library, signs in, remembers the Secret Key, and lands home', async () => {
-    const signIn = vi.fn();
-    renderWithProviders(<SetupPage />, { auth: { signIn } });
+  it('creates the library, signs in, and lands home without remembering the Secret Key', async () => {
+    const signIn = vi.fn(async () => true);
+    renderWithProviders(<SetupPage />, { libraryKey: { signIn } });
     const user = await toKit();
 
     await user.click(
@@ -193,7 +194,9 @@ describe('SetupPage', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Create library' }));
 
-    await waitFor(() => expect(signIn).toHaveBeenCalledWith('owner.jwt.token'));
+    await waitFor(() =>
+      expect(signIn).toHaveBeenCalledWith('owner.jwt.token', expect.any(Uint8Array))
+    );
     const [[, createInit]] = posts('/api/v1/library');
     expect(JSON.parse((createInit as RequestInit).body as string)).toEqual({
       setupCode: SETUP_CODE,
@@ -203,7 +206,8 @@ describe('SetupPage', () => {
     expect(JSON.parse((sessionInit as RequestInit).body as string)).toEqual({
       authKey: KIT.authKey,
     });
-    expect(localStorage.getItem(SECRET_KEY_STORAGE)).toBe(KIT.secretKey);
+    // Remembering it is the sign-in page's opt-in.
+    expect(await loadSecretKey()).toBeNull();
   });
 
   it('a 403 keeps the kit on screen and lets the owner retry with a corrected code', async () => {
@@ -212,8 +216,8 @@ describe('SetupPage', () => {
       ++attempts === 1
         ? json(403, { error: 'Wrong setup code' })
         : json(201, { libraryId: KIT.libraryId });
-    const signIn = vi.fn();
-    renderWithProviders(<SetupPage />, { auth: { signIn } });
+    const signIn = vi.fn(async () => true);
+    renderWithProviders(<SetupPage />, { libraryKey: { signIn } });
     const user = await toKit();
     await user.click(
       await screen.findByRole('checkbox', {
@@ -233,7 +237,9 @@ describe('SetupPage', () => {
     await user.type(codeField, 'the-corrected-code');
     await user.click(screen.getByRole('button', { name: 'Create library' }));
 
-    await waitFor(() => expect(signIn).toHaveBeenCalledWith('owner.jwt.token'));
+    await waitFor(() =>
+      expect(signIn).toHaveBeenCalledWith('owner.jwt.token', expect.any(Uint8Array))
+    );
     const bodies = posts('/api/v1/library').map(([, init]) =>
       JSON.parse((init as RequestInit).body as string)
     );

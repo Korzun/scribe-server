@@ -2,6 +2,8 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { parseSecretKey } from '~/lib/codes';
+import { rememberSecretKey } from '~/lib/secret-key-store';
 import { renderWithProviders } from '~/test-utils';
 
 import { RecoverPage } from './index';
@@ -35,7 +37,8 @@ afterEach(() => {
 const fill = async (code: string, secretKey: string | null, pw: string, confirm: string) => {
   const user = userEvent.setup();
   await user.type(screen.getByPlaceholderText('Recovery code'), code);
-  if (secretKey !== null) await user.type(screen.getByPlaceholderText('Secret Key'), secretKey);
+  if (secretKey !== null)
+    await user.type(await screen.findByPlaceholderText('Secret Key'), secretKey);
   await user.type(screen.getByPlaceholderText('New password'), pw);
   await user.type(screen.getByPlaceholderText('Confirm new password'), confirm);
   await user.click(screen.getByRole('button', { name: 'Set new password' }));
@@ -61,18 +64,19 @@ describe('RecoverPage', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('pre-fills the remembered secret key and on success sends the owner to sign in', async () => {
-    localStorage.setItem('scribe:secret-key', SECRET_KEY);
+  it('uses the remembered secret key without asking, and on success sends the owner to sign in', async () => {
+    await rememberSecretKey(parseSecretKey(SECRET_KEY)!);
     mocks.recover.mockResolvedValue({ ok: true, status: 204, body: undefined });
     renderWithProviders(<RecoverPage />);
-
-    expect(screen.getByPlaceholderText('Secret Key')).toHaveValue(SECRET_KEY);
+    // The page knows the key is remembered once the Secret Key field stays away.
+    await waitFor(() => expect(screen.getByPlaceholderText('Recovery code')).toBeInTheDocument());
     await fill(CODE, null, 'fresh', 'fresh');
+    expect(screen.queryByPlaceholderText('Secret Key')).not.toBeInTheDocument();
 
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/login'));
     expect(mocks.recover).toHaveBeenCalledWith({
       code: CODE,
-      secretKey: SECRET_KEY,
+      secretKey: expect.any(CryptoKey),
       newPassword: 'fresh',
     });
     expect(await screen.findByText('Password set — sign in with it now')).toBeInTheDocument();

@@ -39,10 +39,8 @@ export function renderWithProviders(
     ...auth,
   };
   const keyState: LibraryKeyContextType = {
-    state: { status: 'locked', reason: 'new' },
-    unlock: async () => ({ ok: true, status: 200, body: undefined }),
-    adoptKek: async () => undefined,
-    lock: async () => undefined,
+    state: { status: 'checking' },
+    signIn: async () => true,
     ...libraryKey,
   };
 

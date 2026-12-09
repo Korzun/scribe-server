@@ -3,13 +3,16 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fromHex, toBase64 } from '~/lib/bytes';
+import { parseSecretKey } from '~/lib/codes';
+import { loadSecretKey, rememberSecretKey } from '~/lib/secret-key-store';
 import { loadVectors } from '~/lib/test-vectors';
 import { renderWithProviders } from '~/test-utils';
 
 import { LoginPage } from './index';
 
 const v = loadVectors();
-const SECRET_KEY_STORAGE = 'scribe:secret-key';
+/** Whether this browser remembers a Secret Key now. */
+const remembers = async () => (await loadSecretKey()) !== null;
 
 const routerMocks = vi.hoisted(() => ({ navigate: vi.fn() }));
 // Real derivation unless a test opts into the stand-in.
@@ -72,12 +75,12 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const fillAndSubmit = async (password: string, secretKey: string) => {
+const fillAndSubmit = async (password: string, secretKey: string, remember = false) => {
   const user = userEvent.setup();
   const keyField = await screen.findByPlaceholderText('Secret Key');
   await user.type(screen.getByPlaceholderText('Password'), password);
-  await user.clear(keyField);
   await user.type(keyField, secretKey);
+  if (remember) await user.click(screen.getByLabelText('Remember me'));
   await user.click(screen.getByRole('button', { name: 'Sign In' }));
   return user;
 };
@@ -94,25 +97,38 @@ describe('LoginPage', () => {
     expect(screen.queryByRole('button', { name: 'Sign In' })).not.toBeInTheDocument();
   });
 
-  it('derives the auth key and posts it, remembering the secret key on success', async () => {
-    const signIn = vi.fn();
-    renderWithProviders(<LoginPage />, { auth: { signIn } });
+  it('derives the auth key and posts it, remembering the secret key when asked', async () => {
+    const signIn = vi.fn(async () => true);
+    renderWithProviders(<LoginPage />, { libraryKey: { signIn } });
 
-    await fillAndSubmit(v.inputs.password, v.formatted.secretKey);
+    await fillAndSubmit(v.inputs.password, v.formatted.secretKey, true);
 
-    await waitFor(() => expect(signIn).toHaveBeenCalledWith('owner.jwt.token'), {
-      timeout: 30_000,
-    });
+    await waitFor(
+      () => expect(signIn).toHaveBeenCalledWith('owner.jwt.token', expect.any(Uint8Array)),
+      {
+        timeout: 30_000,
+      }
+    );
     const [[, init]] = posts('/api/v1/session');
     expect(JSON.parse(init.body as string)).toEqual({
       authKey: toBase64(fromHex(v.password.authKey)),
     });
-    expect(localStorage.getItem(SECRET_KEY_STORAGE)).toBe(v.formatted.secretKey);
+    expect(await remembers()).toBe(true);
   }, 60_000);
 
+  it('does not remember the secret key unless asked', async () => {
+    kdfMocks.fake = true;
+    const signIn = vi.fn(async () => true);
+    renderWithProviders(<LoginPage />, { libraryKey: { signIn } });
+    await fillAndSubmit('pw', v.formatted.secretKey);
+    await waitFor(() => expect(signIn).toHaveBeenCalled());
+    expect(await remembers()).toBe(false);
+    kdfMocks.fake = false;
+  });
+
   it('a wrong secret key format shows an inline error and posts nothing', async () => {
-    const signIn = vi.fn();
-    renderWithProviders(<LoginPage />, { auth: { signIn } });
+    const signIn = vi.fn(async () => true);
+    renderWithProviders(<LoginPage />, { libraryKey: { signIn } });
 
     await fillAndSubmit('whatever', 'A1-NOT-A-KEY');
 
@@ -120,18 +136,33 @@ describe('LoginPage', () => {
     expect(posts('/api/v1/session')).toHaveLength(0);
     expect(fetchMock.mock.calls.map(([u]) => u)).not.toContain('/api/v1/library/salts');
     expect(signIn).not.toHaveBeenCalled();
-    expect(localStorage.getItem(SECRET_KEY_STORAGE)).toBeNull();
+    expect(await remembers()).toBe(false);
   });
 
-  it('pre-fills the remembered secret key, and forgets it on request', async () => {
-    localStorage.setItem(SECRET_KEY_STORAGE, v.formatted.secretKey);
+  it('with a remembered key asks only for the password, and Forget this device brings the field back', async () => {
+    kdfMocks.fake = true;
+    await rememberSecretKey(parseSecretKey(v.formatted.secretKey)!);
+    const signIn = vi.fn(async () => true);
     const user = userEvent.setup();
-    renderWithProviders(<LoginPage />);
+    renderWithProviders(<LoginPage />, { libraryKey: { signIn } });
 
-    expect(await screen.findByPlaceholderText('Secret Key')).toHaveValue(v.formatted.secretKey);
-    await user.click(screen.getByRole('button', { name: 'Forget this key on this browser' }));
-    expect(screen.getByPlaceholderText('Secret Key')).toHaveValue('');
-    expect(localStorage.getItem(SECRET_KEY_STORAGE)).toBeNull();
+    await user.type(await screen.findByPlaceholderText('Password'), 'pw');
+    expect(screen.queryByPlaceholderText('Secret Key')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Remember me')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
+    await waitFor(() => expect(signIn).toHaveBeenCalled());
+
+    await user.click(screen.getByRole('button', { name: 'Forget this device' }));
+    expect(await screen.findByPlaceholderText('Secret Key')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Forget this device' })).not.toBeInTheDocument();
+    expect(await remembers()).toBe(false);
+    kdfMocks.fake = false;
+  });
+
+  it('has no Forget this device while nothing is remembered', async () => {
+    renderWithProviders(<LoginPage />);
+    expect(await screen.findByPlaceholderText('Secret Key')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Forget this device' })).not.toBeInTheDocument();
   });
 
   // The remaining outcomes do not need the real key: the derivation is pinned
@@ -145,8 +176,8 @@ describe('LoginPage', () => {
     });
 
     const renderPage = () => {
-      const signIn = vi.fn();
-      renderWithProviders(<LoginPage />, { auth: { signIn } });
+      const signIn = vi.fn(async () => true);
+      renderWithProviders(<LoginPage />, { libraryKey: { signIn } });
       return signIn;
     };
 
@@ -157,7 +188,7 @@ describe('LoginPage', () => {
 
       expect(await screen.findByText('Invalid credentials')).toBeInTheDocument();
       expect(signIn).not.toHaveBeenCalled();
-      expect(localStorage.getItem(SECRET_KEY_STORAGE)).toBeNull();
+      expect(await remembers()).toBe(false);
     });
 
     it('shows the server\'s lockout text on a 429 rather than "Invalid credentials"', async () => {
@@ -203,14 +234,14 @@ describe('LoginPage', () => {
     });
   });
 
-  it('links to recovery and to the keys-lost reset', async () => {
+  it('links to recovery, and offers no way to delete the library', async () => {
     renderWithProviders(<LoginPage />);
 
     expect(await screen.findByRole('link', { name: 'Forgot password' })).toHaveAttribute(
       'href',
       '/recover'
     );
-    expect(screen.getByRole('link', { name: 'Lost everything' })).toHaveAttribute('href', '/reset');
+    expect(screen.queryByText('Lost everything')).not.toBeInTheDocument();
   });
 
   it('a second submit while signing in posts one session', async () => {
