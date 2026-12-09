@@ -60,6 +60,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   // one-shot read, so <StrictMode>'s setup -> cleanup -> setup double-invoke
   // asks the same question twice and gets the same answer.
   const signedOut = useRef(false);
+  const [signedOutOnPurpose, setSignedOutOnPurpose] = useState(false);
   useEffect(() => {
     if (valid) {
       signedOut.current = false;
@@ -100,19 +101,25 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     return () => clearTimeout(timer);
   }, [claims, valid]);
 
-  const signIn = useCallback((accessToken: string) => setToken(accessToken), []);
+  // After a chosen sign-out the silent refresh is off (`signedOut`), so a sign-in
+  // here is the only way back, and it ends the chosen sign-out.
+  const signIn = useCallback((accessToken: string) => {
+    setSignedOutOnPurpose(false);
+    setToken(accessToken);
+  }, []);
 
   // Best effort: a failed server-side cookie clear must not strand the owner
   // in a session they asked to end; the `signedOut` latch covers the cookie.
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async ({ keepPlace = false }: { keepPlace?: boolean } = {}) => {
     signedOut.current = true;
+    setSignedOutOnPurpose(!keepPlace);
     await api('/api/v1/session/logout', { method: 'POST' });
     clearToken();
   }, []);
 
   const state = useMemo<AuthContext>(
-    () => ({ signedIn: valid, loading, signIn, signOut }),
-    [valid, loading, signIn, signOut]
+    () => ({ signedIn: valid, loading, signIn, signOut, signedOutOnPurpose }),
+    [valid, loading, signIn, signOut, signedOutOnPurpose]
   );
 
   return <Context.Provider value={state}>{children}</Context.Provider>;

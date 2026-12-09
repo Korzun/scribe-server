@@ -93,7 +93,9 @@ export const LibraryKeyProvider = ({
     // A sign-in that started meanwhile owns the browser now: signing out
     // here would end its new session, not the one that was refused.
     if (mine !== generation.current) return;
-    await signOut();
+    // Signed out by the vault or the idle hour, not by choice: signing in
+    // again returns to the page the owner was on.
+    await signOut({ keepPlace: true });
   }, [store, signOut]);
 
   const resume = useCallback(() => {

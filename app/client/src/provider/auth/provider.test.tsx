@@ -90,6 +90,23 @@ describe('AuthProvider', () => {
     );
   });
 
+  it('marks a chosen sign-out, but not one that keeps the place, and clears it on sign-in', async () => {
+    setToken(ownerToken());
+    renderProbe();
+    expect(auth().signedOutOnPurpose).toBe(false);
+
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await act(() => auth().signOut());
+    expect(auth().signedOutOnPurpose).toBe(true);
+
+    act(() => auth().signIn(ownerToken()));
+    expect(auth().signedOutOnPurpose).toBe(false);
+
+    await act(() => auth().signOut({ keepPlace: true }));
+    expect(state()).toBe('out');
+    expect(auth().signedOutOnPurpose).toBe(false);
+  });
+
   it('signOut still signs out locally when the logout request fails', async () => {
     setToken(ownerToken());
     renderProbe();

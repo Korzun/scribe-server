@@ -64,6 +64,8 @@ afterEach(() => {
 
 const SESSION_TOKEN = makeJwt({ owner: true, sid: 's1', exp: Math.floor(Date.now() / 1000) + 900 });
 let signOuts: number;
+/** What the last sign-out asked for: the vault and the idle hour keep the owner's place. */
+let lastKeepPlace: boolean | undefined;
 
 /** A stand-in for AuthProvider: signing in and out flips `signedIn`, as the token would. */
 const FakeAuth = ({ initial, children }: { initial: boolean; children: ReactNode }) => {
@@ -73,12 +75,13 @@ const FakeAuth = ({ initial, children }: { initial: boolean; children: ReactNode
     setToken(token);
     setSignedIn(true);
   }, []);
-  const signOut = useCallback(async () => {
+  const signOut = useCallback(async (options?: { keepPlace?: boolean }) => {
     signOuts += 1;
+    lastKeepPlace = options?.keepPlace;
     setSignedIn(false);
   }, []);
   const value = useMemo<AuthState>(
-    () => ({ signedIn, loading: false, signIn, signOut }),
+    () => ({ signedIn, loading: false, signIn, signOut, signedOutOnPurpose: false }),
     [signedIn, signIn, signOut]
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -146,6 +149,7 @@ describe('LibraryKeyProvider: signed in and unlocked are one state', () => {
     });
     expect(ok).toBe(false);
     expect(signOuts).toBe(1);
+    expect(lastKeepPlace).toBe(true);
   });
 
   it('a reload the vault refuses signs out', async () => {

@@ -36,6 +36,7 @@ export function renderWithProviders(
     loading: false,
     signIn: () => undefined,
     signOut: async () => undefined,
+    signedOutOnPurpose: false,
     ...auth,
   };
   const keyState: LibraryKeyContextType = {
