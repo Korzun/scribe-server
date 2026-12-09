@@ -6,6 +6,7 @@ export { DeviceEntryRow } from './device-entry-row';
 export { DeviceList } from './device-list';
 export { DeviceRow } from './device-row';
 export { LibraryCard } from './library-card';
+export { LoadingState } from './loading-state';
 export { LibraryLockCard } from './library-lock-card';
 export { MeetingRow } from './meeting-row';
 export { MeetingSearchBar } from './meeting-search-bar';

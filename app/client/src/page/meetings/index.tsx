@@ -1,8 +1,8 @@
-import { EmptyState, Heading, Page, Space, Spinner } from '@korzun/design/component';
+import { EmptyState, Heading, Page, Space } from '@korzun/design/component';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
-import { MeetingRow, MeetingSearchBar, UnlockCard } from '~/component';
+import { LoadingState, MeetingRow, MeetingSearchBar, UnlockCard } from '~/component';
 import { orderedTags, STARTER_TAG_LIST, type TagListFile } from '~/lib/artifacts';
 import { loadMeetingJobs, reprocessState, type Job, type ReprocessState } from '~/lib/dashboard';
 import { loadMeetingList, loadTagList, type MeetingListEntry } from '~/lib/library';
@@ -91,11 +91,7 @@ const MeetingList = ({ loaded, filter }: { loaded: Loaded; filter: MeetingFilter
   );
 
   if (loaded.status === 'loading') {
-    return (
-      <Space justify="center">
-        <Spinner />
-      </Space>
-    );
+    return <LoadingState />;
   }
   if (loaded.status === 'failed') {
     return (
@@ -181,11 +177,7 @@ export const MeetingsPage = () => {
       header={search || undefined}
       bottomNav
     >
-      {state.status === 'checking' && (
-        <Space justify="center">
-          <Spinner />
-        </Space>
-      )}
+      {state.status === 'checking' && <LoadingState />}
       {state.status === 'locked' && (
         <UnlockCard remembered={recallSecretKey()} reason={state.reason} />
       )}

@@ -3,6 +3,7 @@ import { EmptyState, Space } from '@korzun/design/component';
 import type { Assistant } from '~/lib/activity';
 
 import { AssistantRow } from '../assistant-row';
+import { LoadingState } from '../loading-state';
 
 export type AssistantListProps = {
   /** Undefined while loading. */
@@ -30,7 +31,7 @@ export const AssistantList = ({
   now,
 }: AssistantListProps) => {
   if (failed) return <EmptyState title="Couldn't load" danger />;
-  if (!assistants) return <EmptyState title="Loading…" />;
+  if (!assistants) return <LoadingState />;
   const connected = assistants.filter((a) => a.grantId !== null);
   const revoked = assistants.filter((a) => a.grantId === null);
   return (
