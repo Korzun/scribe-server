@@ -60,9 +60,10 @@ export const assistants = () => [
   },
 ];
 
-export const jobs = () => ({
+export const jobs = (meetings: unknown[] = []) => ({
   depth: 2,
   leased: 1,
+  meetings,
   recent: [
     {
       id: 'j1',

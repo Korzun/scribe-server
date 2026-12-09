@@ -563,6 +563,7 @@ async function main(): Promise<void> {
       startedAt: started.toISOString(),
       endedAt: new Date(started.getTime() + duration * 1000).toISOString(),
       duration,
+      speakerCount: transcript.speakers.length,
       sampleRate: 16000,
       bleedWindows: [],
       ...(m.booked
@@ -572,6 +573,10 @@ async function main(): Promise<void> {
               started.getTime() + (m.booked.minutes - m.booked.offset) * 60_000
             ).toISOString(),
             titleOrigin: 'calendar' as const,
+            // The invitees: the named people other than the owner.
+            attendeeNames: m.speakers
+              .filter((s) => s.named && s.label !== 'Me')
+              .map((s) => s.label),
           }
         : { titleOrigin: 'adHoc' as const }),
     };

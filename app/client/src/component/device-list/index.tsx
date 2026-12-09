@@ -3,6 +3,7 @@ import { EmptyState, Space } from '@korzun/design/component';
 import type { Device } from '~/lib/dashboard';
 
 import { DeviceRow } from '../device-row';
+import { LoadingState } from '../loading-state';
 
 export type DeviceListProps = {
   /** Undefined while loading. */
@@ -24,7 +25,7 @@ const ordered = (devices: Device[]) => {
 /** The enrolled Macs, as link rows on the page, one list. */
 export const DeviceList = ({ devices, failed = false, now }: DeviceListProps) => {
   if (failed) return <EmptyState title="Couldn't load" danger />;
-  if (!devices) return <EmptyState title="Loading…" />;
+  if (!devices) return <LoadingState />;
   if (devices.length === 0) return <EmptyState title="No Macs enrolled yet." />;
   return (
     <Space direction="vertical" gap="sm">

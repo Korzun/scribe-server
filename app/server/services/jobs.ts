@@ -25,6 +25,9 @@ export const MAX_JOB_ATTEMPTS = 3;
 /** How many finished jobs the admin summary shows. */
 export const RECENT_JOBS = 10;
 
+/** How long a meeting keeps showing that its reprocessing failed: 90 days, like the activity logs. */
+export const FAILED_SHOWN_MS = 90 * 24 * 60 * 60 * 1000;
+
 export type JobStatus = 'queued' | 'leased' | 'done' | 'failed';
 export type JobOutcome = 'ok' | 'failed' | 'lapsed';
 
@@ -229,12 +232,18 @@ export type JobsSummary = {
   leased: number;
   /** The last few finished jobs, most recent first. */
   recent: JobView[];
+  /**
+   * Each meeting whose latest job is still open (queued, leased or lapsed lease)
+   * or failed in the last `FAILED_SHOWN_MS`: what a meeting shows about
+   * reprocessing. A newer job for the meeting replaces an older failure.
+   */
+  meetings: JobView[];
 };
 
 /** What the admin page shows: queue depth and the last few outcomes, nothing more (spec §8). */
 export async function jobsSummary({ prisma, now }: JobsDeps): Promise<JobsSummary> {
   const at = now();
-  const [depth, leased, recent] = await Promise.all([
+  const [depth, leased, recent, candidates] = await Promise.all([
     prisma.job.count({
       where: { OR: [{ status: 'queued' }, { status: 'leased', leaseExpiresAt: { lte: at } }] },
     }),
@@ -244,6 +253,31 @@ export async function jobsSummary({ prisma, now }: JobsDeps): Promise<JobsSummar
       orderBy: { finishedAt: 'desc' },
       take: RECENT_JOBS,
     }),
+    prisma.job.findMany({
+      where: {
+        OR: [
+          { status: { in: ['queued', 'leased'] } },
+          { status: 'failed', finishedAt: { gt: at - FAILED_SHOWN_MS } },
+        ],
+      },
+      select: { meetingId: true },
+    }),
   ]);
-  return { depth, leased, recent: recent.map(viewJob) };
+  // The latest job of each meeting that has an open or recently failed one.
+  const ids = [...new Set(candidates.map((c) => c.meetingId))];
+  const latest = new Map<string, Job>();
+  if (ids.length > 0) {
+    const rows = await prisma.job.findMany({
+      where: { meetingId: { in: ids } },
+      orderBy: { createdAt: 'desc' },
+    });
+    for (const row of rows) if (!latest.has(row.meetingId)) latest.set(row.meetingId, row);
+  }
+  const meetings = [...latest.values()].filter(
+    (row) =>
+      row.status === 'queued' ||
+      row.status === 'leased' ||
+      (row.status === 'failed' && (row.finishedAt ?? 0) > at - FAILED_SHOWN_MS)
+  );
+  return { depth, leased, recent: recent.map(viewJob), meetings: meetings.map(viewJob) };
 }

@@ -1,5 +1,5 @@
 import { Space, Text } from '@korzun/design/component';
-import { InfoCircleIcon } from '@korzun/design/icon';
+import { InfoCircleFilledIcon } from '@korzun/design/icon/filled';
 import classNames from 'classnames';
 import type { ReactNode, Ref } from 'react';
 
@@ -76,7 +76,7 @@ export const TranscriptLine = ({
             )}
             {badge === 'generated' && (
               <Text size="xs" tone="muted" title="Scribe generated this name">
-                <InfoCircleIcon width={12} height={12} aria-hidden />
+                <InfoCircleFilledIcon width={12} height={12} aria-hidden />
               </Text>
             )}
             <Text

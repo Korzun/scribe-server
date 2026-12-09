@@ -117,10 +117,18 @@ export function overrun(manifest: Manifest): string | null {
 }
 
 /** "50 min", with the overrun beside it when there was one. */
+/** "4 speakers", from the manifest's count; null when the Mac has not written one. */
+export function speakerCount(manifest: Manifest): string | null {
+  const n = manifest.speakerCount;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) return null;
+  return n === 1 ? '1 speaker' : `${n} speakers`;
+}
+
+/** "40 min · ran 12 min over · 4 speakers": the length, any overrun, and the speaker count when known. */
 export function durationLine(manifest: Manifest): string {
-  const over = overrun(manifest);
-  const length = `${minutes(manifest.duration)} min`;
-  return over === null ? length : `${length} · ${over}`;
+  return [`${minutes(manifest.duration)} min`, overrun(manifest), speakerCount(manifest)]
+    .filter((part) => part !== null)
+    .join(' · ');
 }
 
 /**

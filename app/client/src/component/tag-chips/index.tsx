@@ -1,12 +1,31 @@
-import { Chip, Space } from '@korzun/design/component';
+import { Chip, Space, type ChipTone } from '@korzun/design/component';
 
-import { tagColor, tierOf, type Tag, type TagListFile } from '~/lib/artifacts';
+import { tagColor, tierOf, type Tag, type TagColor, type TagListFile } from '~/lib/artifacts';
 
-import { useStyle } from './style';
+const CONTEXT_TONE: Record<TagColor, ChipTone> = {
+  red: 'contextRed',
+  orange: 'contextOrange',
+  brown: 'contextBrown',
+  green: 'contextGreen',
+  teal: 'contextTeal',
+  blue: 'contextBlue',
+  purple: 'contextPurple',
+  gray: 'neutral',
+};
 
-const ContextDot = ({ tag, list }: { tag: Tag; list: TagListFile }) => {
-  const styles = useStyle({ color: tagColor(tag, list) });
-  return <span className={styles.dot} aria-hidden />;
+/**
+ * A tag's chip tone: a Context in its own colour, as the Mac marks it; a
+ * Format and a Topic each in a tone of its own, so the three tiers read apart.
+ */
+export const tagTone = (tag: Tag, list: TagListFile): ChipTone => {
+  switch (tierOf(tag)) {
+    case 'context':
+      return CONTEXT_TONE[tagColor(tag, list)];
+    case 'format':
+      return 'tagFormat';
+    case 'topic':
+      return 'tagTopic';
+  }
 };
 
 export type TagChipsProps = {
@@ -15,20 +34,13 @@ export type TagChipsProps = {
   list: TagListFile;
 };
 
-/** A meeting's tags, read-only; a Context carries its colour as a dot, as on the Mac. */
+/** A meeting's tags, read-only, each in its tier's tone (a Context in its own colour). */
 export const TagChips = ({ tags, list }: TagChipsProps) =>
   tags.length === 0 ? null : (
     <Space gap="xs" wrap>
       {tags.map((tag) => (
-        <Chip key={tag.id} tone="tag" size="sm">
-          {tierOf(tag) === 'context' ? (
-            <Space as="span" gap="xs" align="center">
-              <ContextDot tag={tag} list={list} />
-              {tag.name}
-            </Space>
-          ) : (
-            tag.name
-          )}
+        <Chip key={tag.id} tone={tagTone(tag, list)} size="sm">
+          {tag.name}
         </Chip>
       ))}
     </Space>

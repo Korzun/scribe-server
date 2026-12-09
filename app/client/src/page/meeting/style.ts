@@ -8,4 +8,6 @@ export const useStyle = createUseStyles((theme: Theme) => ({
   // meeting, so it stays, dimmed, as on the Mac.
   stale: { opacity: 0.55 },
   summary: { whiteSpace: 'pre-wrap' },
+  // The reprocess mark before the title, a small gap from it, sitting on the line.
+  mark: { marginRight: theme.space.sm, verticalAlign: 'middle' },
 }));

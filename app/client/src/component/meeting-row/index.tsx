@@ -1,8 +1,10 @@
 import { CardRow, Space, Text } from '@korzun/design/component';
 
 import type { Manifest, Tag, TagListFile } from '~/lib/artifacts';
+import type { Job } from '~/lib/dashboard';
 import { durationLine, startTime, type Clock } from '~/lib/meeting-list';
 
+import { ReprocessMark } from '../reprocess-mark';
 import { TagChips } from '../tag-chips';
 import { useStyle } from './style';
 
@@ -16,6 +18,8 @@ export type MeetingRowProps = {
   showTheDay: boolean;
   clock: Clock;
   to: string;
+  /** The meeting's latest reprocessing job, when it is open or failed. */
+  job?: Job | undefined;
 };
 
 /**
@@ -31,15 +35,19 @@ export const MeetingRow = ({
   showTheDay,
   clock,
   to,
+  job,
 }: MeetingRowProps) => {
   const styles = useStyle();
   return (
-    <CardRow to={to} linkLabel={`Open ${manifest.title}`}>
+    <CardRow size="large" to={to} linkLabel={`Open ${manifest.title}`}>
       <Space direction="vertical" gap="xs" className={styles.info}>
         <Space justify="between" align="baseline" gap="md">
-          <Text weight="medium" truncate>
-            {manifest.title}
-          </Text>
+          <Space align="center" gap="xs" className={styles.title}>
+            {job !== undefined && <ReprocessMark job={job} now={clock.now.getTime()} />}
+            <Text weight="medium" truncate>
+              {manifest.title}
+            </Text>
+          </Space>
           <Text size="sm" tone="muted" className={styles.time}>
             {startTime(manifest, showTheDay, clock)}
           </Text>

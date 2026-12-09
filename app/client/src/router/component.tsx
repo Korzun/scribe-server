@@ -13,7 +13,6 @@ import {
   RecoverPage,
   ResetPage,
   SetupPage,
-  StoragePage,
 } from '~/page';
 
 import { NavLayout } from './nav-layout';
@@ -38,7 +37,8 @@ export const AppRouter = () => {
           <Route element={<NavLayout />}>
             <Route path={path.home()} element={<MeetingsPage />} />
             <Route path={path.meetingPattern()} element={<MeetingPage />} />
-            <Route path={path.storage()} element={<StoragePage />} />
+            {/* Storage was a page of its own: its figures are on Account now. */}
+            <Route path="/storage" element={<Navigate to={path.account()} replace />} />
             <Route path={path.devices()} element={<DevicesPage />} />
             <Route path={path.devicePattern()} element={<DevicePage />} />
             <Route path={path.assistants()} element={<AssistantsPage />} />
