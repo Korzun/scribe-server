@@ -1,5 +1,5 @@
 import { NavDesktop, NavMobile, type NavIconItem } from '@korzun/design/component';
-import { BooksIcon, DeviceIcon, KeyIcon, UserIcon, UsersIcon } from '@korzun/design/icon';
+import { BooksIcon, DeviceTabletIcon, KeyIcon, UserIcon, UsersIcon } from '@korzun/design/icon/outline';
 import { Outlet, useLocation } from 'react-router';
 
 import * as path from './path-internal';
@@ -36,7 +36,7 @@ export const NavLayout = () => {
     {
       to: path.devices(),
       label: 'Devices',
-      Icon: DeviceIcon,
+      Icon: DeviceTabletIcon,
       active: pathname === path.devices() || pathname.startsWith('/devices/'),
     },
     {

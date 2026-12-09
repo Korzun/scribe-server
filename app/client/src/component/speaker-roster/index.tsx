@@ -1,6 +1,6 @@
 import { Space, Text } from '@korzun/design/component';
 import { Button, Popover } from '@korzun/design/control';
-import { ChevronIcon } from '@korzun/design/icon';
+import { ChevronRightIcon } from '@korzun/design/icon/outline';
 import { useRef, useState } from 'react';
 
 import type { SpeakerRef } from '~/lib/artifacts';
@@ -39,7 +39,7 @@ export const SpeakerRoster = ({ entries, indexOf }: SpeakerRosterProps) => {
       <Button
         ref={anchor}
         type="text"
-        suffix={ChevronIcon}
+        suffix={ChevronRightIcon}
         ariaExpanded={open}
         ariaHasPopup="dialog"
         onClick={() => setOpen((v) => !v)}

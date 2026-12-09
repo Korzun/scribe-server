@@ -1,6 +1,6 @@
 import { Card, Text } from '@korzun/design/component';
 import { Button, CopyField } from '@korzun/design/control';
-import { KeyIcon } from '@korzun/design/icon';
+import { KeyIcon } from '@korzun/design/icon/outline';
 import { useState } from 'react';
 
 export type SecretKeyCardProps = {
