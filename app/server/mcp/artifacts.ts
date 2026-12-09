@@ -37,6 +37,8 @@ export type Manifest = {
   scheduledEnd?: string;
   attendeeNames?: string[];
   attendeeKinds?: Array<string | null>;
+  /** The speaker tally the Mac's meeting header shows; absent before a transcript, or from an older Mac. */
+  speakerCount?: number;
 };
 
 export type TimedToken = { text: string; start: number; end: number; confidence?: number };

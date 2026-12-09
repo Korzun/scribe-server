@@ -174,6 +174,20 @@ describe('row wording', () => {
     expect(durationLine({ ...booked, scheduledEnd: undefined })).toBe('40 min');
   });
 
+  it('duration line: then the speaker count, when the manifest has one', () => {
+    expect(durationLine({ ...booked, speakerCount: 4 })).toBe(
+      '40 min · ran 12 min over · 4 speakers'
+    );
+    expect(durationLine({ ...booked, scheduledEnd: undefined, speakerCount: 1 })).toBe(
+      '40 min · 1 speaker'
+    );
+    // Not a count: left off rather than shown wrong.
+    expect(durationLine({ ...booked, speakerCount: -1 })).toBe('40 min · ran 12 min over');
+    expect(durationLine({ ...booked, speakerCount: '4' as unknown as number })).toBe(
+      '40 min · ran 12 min over'
+    );
+  });
+
   it('when: the booked slot, else when recording began', () => {
     expect(when(booked, utc)).toBe('Thu, Aug 20, 9:00 AM–9:30 AM');
     expect(when({ ...booked, scheduledStart: undefined }, utc)).toBe('Thu, Aug 20, 9:02 AM');

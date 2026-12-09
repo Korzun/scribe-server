@@ -34,7 +34,7 @@ export const MeetingRow = ({
 }: MeetingRowProps) => {
   const styles = useStyle();
   return (
-    <CardRow to={to} linkLabel={`Open ${manifest.title}`}>
+    <CardRow size="large" to={to} linkLabel={`Open ${manifest.title}`}>
       <Space direction="vertical" gap="xs" className={styles.info}>
         <Space justify="between" align="baseline" gap="md">
           <Text weight="medium" truncate>

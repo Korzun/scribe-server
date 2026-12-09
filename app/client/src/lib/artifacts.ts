@@ -22,6 +22,8 @@ export type Manifest = {
   scheduledStart?: string;
   scheduledEnd?: string;
   attendeeNames?: string[];
+  /** The speaker tally the Mac's meeting header shows; absent before a transcript, or from an older Mac. */
+  speakerCount?: number;
 };
 
 export type SpeakerInfo = { ref: SpeakerRef; label: string; enrolledVoiceID?: string };
