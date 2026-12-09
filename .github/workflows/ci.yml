@@ -289,10 +289,11 @@ jobs:
             echo "Restart check failed: expected libraryExists:true after a restart, got ${STATUS_BODY}"
             exit 1
           fi
-          RESET_STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE http://localhost:3002/api/v1/library \
-            -H 'Content-Type: application/json' -d '{"setupCode":"wrong-code-12chars","confirm":"DELETE"}')
-          if [ "$RESET_STATUS" != "403" ]; then
-            echo "Restart check failed: expected 403 Wrong setup code (the code is readable again), got ${RESET_STATUS}"
+          # Creation checks the setup code before anything else: a wrong code answers
+          # "Wrong setup code" only when options.json can be read ("Setup code required" if not).
+          WRONG_STATUS=$(post_create 3002 "$(create_body smoke-addon wrong-code-12chars)")
+          if [ "$WRONG_STATUS" != "403" ] || ! grep -q 'Wrong setup code' /tmp/create-response.json; then
+            echo "Restart check failed: expected 403 Wrong setup code (the code is readable again), got ${WRONG_STATUS}: $(cat /tmp/create-response.json)"
             exit 1
           fi
           echo "Restart check passed (root-owned files taken over again on boot)"
