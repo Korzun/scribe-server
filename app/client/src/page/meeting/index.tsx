@@ -3,8 +3,16 @@ import { Button } from '@korzun/design/control';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 
-import { MeetingTimeline, SpeakerRoster, TagChips, TranscriptLine, UnlockCard } from '~/component';
+import {
+  MeetingTimeline,
+  ReprocessMark,
+  SpeakerRoster,
+  TagChips,
+  TranscriptLine,
+  UnlockCard,
+} from '~/component';
 import { orderedTags, sameRef, type SpeakerRef, type TagListFile } from '~/lib/artifacts';
+import { loadMeetingJobs, type Job } from '~/lib/dashboard';
 import { loadMeeting, loadTagList, type MeetingDetail } from '~/lib/library';
 import type { UnlockedLibrary } from '~/lib/library-unlock';
 import { overrun, when } from '~/lib/meeting-list';
@@ -37,6 +45,8 @@ type Loaded =
       detail: MeetingDetail & { manifest: NonNullable<MeetingDetail['manifest']> };
       tagList: TagListFile;
       summary: SummaryDisplay;
+      /** Its open or failed reprocessing job, if any. */
+      job: Job | undefined;
       now: Date;
     };
 
@@ -68,8 +78,8 @@ const MeetingView = ({ library, id, onTitle }: MeetingViewProps) => {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([loadMeeting(library, id), loadTagList(library)]).then(
-      async ([detail, tagList]) => {
+    void Promise.all([loadMeeting(library, id), loadTagList(library), loadMeetingJobs()]).then(
+      async ([detail, tagList, jobs]) => {
         const { manifest } = detail;
         if (manifest === null) {
           if (!cancelled) setLoaded({ status: 'missing' });
@@ -83,6 +93,7 @@ const MeetingView = ({ library, id, onTitle }: MeetingViewProps) => {
           detail: { ...detail, manifest },
           tagList,
           summary,
+          job: jobs.get(id),
           now: new Date(),
         });
       }
@@ -217,6 +228,11 @@ const MeetingView = ({ library, id, onTitle }: MeetingViewProps) => {
           <Space justify="between" align="start" gap="lg" wrap>
             <Space direction="vertical" gap="xs" className={styles.title}>
               <Heading level={1} size="xl" breakWords>
+                {loaded.job !== undefined && (
+                  <span className={styles.mark}>
+                    <ReprocessMark job={loaded.job} now={loaded.now.getTime()} />
+                  </span>
+                )}
                 {manifest.title}
               </Heading>
               <Text size="sm" tone="muted">

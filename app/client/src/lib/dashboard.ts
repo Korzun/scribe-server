@@ -67,6 +67,8 @@ export interface JobsSummary {
   depth: number;
   leased: number;
   recent: Job[];
+  /** Each meeting whose latest job is open, or failed in the last 90 days. */
+  meetings: Job[];
 }
 
 export interface Status {
@@ -83,3 +85,24 @@ export const revokeGrant = (id: string) =>
 export const loadJobs = () => api<JobsSummary>('/api/v1/jobs');
 
 export const loadStatus = () => api<Status>('/api/v1/status');
+
+/** What a meeting shows about its latest reprocessing job. */
+export type ReprocessState = 'waiting' | 'running' | 'failed';
+
+/**
+ * A job's state as a meeting shows it: a live lease is running; a queued job,
+ * or a lease that lapsed and goes back to the queue, is waiting; a finished
+ * job that didn't succeed failed. A successful one shows nothing.
+ */
+export const reprocessState = (job: Job, now: number): ReprocessState | null => {
+  if (job.status === 'leased' && (job.leaseExpiresAt ?? 0) > now) return 'running';
+  if (job.status === 'queued' || job.status === 'leased') return 'waiting';
+  if (job.status === 'failed') return 'failed';
+  return null;
+};
+
+/** Each meeting's job from the summary, by meeting id; empty when the queue couldn't be read. */
+export const loadMeetingJobs = async (): Promise<Map<string, Job>> => {
+  const result = await loadJobs();
+  return new Map(result.ok ? result.body.meetings.map((job) => [job.meetingId, job]) : []);
+};

@@ -1,5 +1,5 @@
 import { NavDesktop, NavMobile, type NavIconItem } from '@korzun/design/component';
-import { BooksIcon, DeviceTabletIcon, KeyIcon, UserIcon, UsersIcon } from '@korzun/design/icon/outline';
+import { DeviceTabletIcon, KeyIcon, UserIcon, UsersIcon } from '@korzun/design/icon/outline';
 import { Outlet, useLocation } from 'react-router';
 
 import * as path from './path-internal';
@@ -10,7 +10,7 @@ import * as path from './path-internal';
  * under it passes `bottomNav` so its last card clears the phone bar.
  *
  * A phone has room for fewer tabs, so its bar has two sides: the library
- * (Meetings, Storage) and the vault's settings (Devices, Assistants,
+ * (Meetings) and the vault's settings (Devices, Assistants,
  * Account). The side holding the current page is the open one; the other is
  * a circle that leads to it.
  */
@@ -24,12 +24,6 @@ export const NavLayout = () => {
       Icon: UsersIcon,
       // A meeting's own page is still under Meetings.
       active: pathname === path.home() || pathname.startsWith('/meetings/'),
-    },
-    {
-      to: path.storage(),
-      label: 'Storage',
-      Icon: BooksIcon,
-      active: pathname === path.storage(),
     },
   ];
   const settings: NavIconItem[] = [

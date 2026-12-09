@@ -152,3 +152,46 @@ describe('firstLine', () => {
     expect(firstLine('   ')).toBeNull();
   });
 });
+
+describe('reprocessing on the meeting rows', () => {
+  const job = (meetingId: string, over: Record<string, unknown>) => ({
+    id: `j-${meetingId}`,
+    meetingId,
+    reason: 'new pipeline',
+    requestedBy: 'session',
+    attempts: 1,
+    leaseDeviceId: null,
+    leaseExpiresAt: null,
+    createdAt: Date.now() - 60_000,
+    startedAt: null,
+    finishedAt: null,
+    outcome: null,
+    note: null,
+    ...over,
+  });
+
+  it('marks a meeting waiting, running or failed', async () => {
+    const blobs = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init?: RequestInit) =>
+        path === '/api/v1/jobs'
+          ? json(200, {
+              depth: 0,
+              leased: 1,
+              recent: [],
+              meetings: [
+                job('new', { status: 'leased', leaseExpiresAt: Date.now() + 60_000 }),
+                job('old', { status: 'failed', outcome: 'failed', finishedAt: Date.now() }),
+              ],
+            })
+          : blobs(path, init)
+      )
+    );
+    renderWithProviders(<MeetingsPage />, { libraryKey: unlocked });
+    const planning = await screen.findByRole('link', { name: 'Open Planning' });
+    expect(await screen.findByRole('img', { name: 'Reprocessing' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Reprocessing failed' })).toBeInTheDocument();
+    expect(planning).toBeInTheDocument();
+  });
+});

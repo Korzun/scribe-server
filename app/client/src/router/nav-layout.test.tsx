@@ -20,12 +20,11 @@ const renderAt = (pathname: string) =>
 const desktopNav = () => screen.getAllByRole('navigation', { name: 'Main' })[0];
 
 describe('NavLayout', () => {
-  it('links Meetings, Storage, Devices, Assistants and Account, above the page', () => {
+  it('links Meetings, Devices, Assistants and Account, above the page', () => {
     renderAt('/');
     const nav = desktopNav();
     for (const [label, href] of [
       ['Meetings', '/'],
-      ['Storage', '/storage'],
       ['Devices', '/devices'],
       ['Assistants', '/assistants'],
       ['Account', '/account'],
@@ -38,7 +37,6 @@ describe('NavLayout', () => {
   it.each([
     ['/', 'Meetings'],
     ['/meetings/abc', 'Meetings'],
-    ['/storage', 'Storage'],
     ['/devices', 'Devices'],
     ['/assistants', 'Assistants'],
     ['/assistants/c1', 'Assistants'],

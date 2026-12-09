@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 
 import { MeetingRow, UnlockCard } from '~/component';
 import { orderedTags, type TagListFile } from '~/lib/artifacts';
+import { loadMeetingJobs, type Job } from '~/lib/dashboard';
 import { loadMeetingList, loadTagList, type MeetingListEntry } from '~/lib/library';
 import type { UnlockedLibrary } from '~/lib/library-unlock';
 import { newestFirst, sections } from '~/lib/meeting-list';
@@ -13,7 +14,14 @@ import { path } from '~/router';
 type Loaded =
   | { status: 'loading' }
   | { status: 'failed' }
-  | { status: 'loaded'; meetings: MeetingListEntry[]; tagList: TagListFile; now: Date };
+  | {
+      status: 'loaded';
+      meetings: MeetingListEntry[];
+      tagList: TagListFile;
+      /** Each meeting's open or failed reprocessing job. */
+      jobs: Map<string, Job>;
+      now: Date;
+    };
 
 /**
  * A summary's first line of prose, as the row has room for one: headings
@@ -28,18 +36,18 @@ export const firstLine = (text: string): string | null => {
   return line ?? null;
 };
 
-const MeetingList = ({ library }: { library: UnlockedLibrary }) => {
+/** Every meeting, the tag list and each meeting's reprocessing, decrypted in this tab. */
+function useMeetingList(library: UnlockedLibrary): Loaded {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
-
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([loadMeetingList(library), loadTagList(library)]).then(
-      ([meetings, tagList]) => {
+    void Promise.all([loadMeetingList(library), loadTagList(library), loadMeetingJobs()]).then(
+      ([meetings, tagList, jobs]) => {
         if (cancelled) return;
         setLoaded(
           meetings === null
             ? { status: 'failed' }
-            : { status: 'loaded', meetings: newestFirst(meetings), tagList, now: new Date() }
+            : { status: 'loaded', meetings: newestFirst(meetings), tagList, jobs, now: new Date() }
         );
       }
     );
@@ -47,6 +55,11 @@ const MeetingList = ({ library }: { library: UnlockedLibrary }) => {
       cancelled = true;
     };
   }, [library]);
+  return loaded;
+}
+
+const MeetingList = ({ library }: { library: UnlockedLibrary }) => {
+  const loaded = useMeetingList(library);
 
   if (loaded.status === 'loading') {
     return (
@@ -92,6 +105,7 @@ const MeetingList = ({ library }: { library: UnlockedLibrary }) => {
               showTheDay={section.rowsShowTheDay}
               clock={clock}
               to={path.meeting(meeting.id)}
+              job={loaded.jobs.get(meeting.id)}
             />
           ))}
         </Space>
