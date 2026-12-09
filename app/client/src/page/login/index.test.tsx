@@ -234,6 +234,12 @@ describe('LoginPage', () => {
     });
   });
 
+  it('shows the Scribe mark above the form', async () => {
+    renderWithProviders(<LoginPage />);
+    await screen.findByPlaceholderText('Password');
+    expect(screen.getByRole('img', { name: 'Scribe' })).toHaveAttribute('src', '/favicon.svg');
+  });
+
   it('links to recovery, and offers no way to delete the library', async () => {
     renderWithProviders(<LoginPage />);
 

@@ -91,6 +91,12 @@ const toKit = async (password = PASSWORD, confirm = PASSWORD, setupCode = SETUP_
 };
 
 describe('SetupPage', () => {
+  it('shows the Scribe mark above the form', async () => {
+    renderWithProviders(<SetupPage />);
+    await screen.findByPlaceholderText('Password');
+    expect(screen.getByRole('img', { name: 'Scribe' })).toHaveAttribute('src', '/favicon.svg');
+  });
+
   it('redirects to sign-in when a library already exists', async () => {
     routes['/api/v1/status'] = () =>
       json(200, { libraryExists: true, version: '0.1.0', publicUrl: null });

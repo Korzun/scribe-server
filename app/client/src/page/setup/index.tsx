@@ -4,6 +4,7 @@ import { useToast } from '@korzun/design/toast';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { ScribeLogo } from '~/component';
 import { useSubmit } from '~/hook/use-submit';
 import { api, serverMessage } from '~/lib/api';
 import { createLibrary, type Kit, KIT_FILE_NAME, kitFileText, prepareLibrary } from '~/lib/setup';
@@ -155,6 +156,7 @@ export const SetupPage = () => {
 
   return (
     <Page type="form">
+      <ScribeLogo />
       {kit === null ? (
         <Card title="Create your library">
           <form onSubmit={continueAction}>

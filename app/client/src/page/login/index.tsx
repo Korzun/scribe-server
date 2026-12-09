@@ -4,6 +4,7 @@ import { useToast } from '@korzun/design/toast';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { ScribeLogo } from '~/component';
 import { useSubmit } from '~/hook/use-submit';
 import { api, serverMessage } from '~/lib/api';
 import { fromBase64, toBase64 } from '~/lib/bytes';
@@ -149,6 +150,7 @@ export const LoginPage = () => {
 
   return (
     <Page type="form">
+      <ScribeLogo />
       <Card>
         <form onSubmit={submitAction}>
           <Space direction="vertical" gap="xxl">

@@ -46,6 +46,12 @@ const fill = async (code: string, secretKey: string | null, pw: string, confirm:
 };
 
 describe('RecoverPage', () => {
+  it('shows the Scribe mark above the form', async () => {
+    renderWithProviders(<RecoverPage />);
+    await screen.findByPlaceholderText('Recovery code');
+    expect(screen.getByRole('img', { name: 'Scribe' })).toHaveAttribute('src', '/favicon.svg');
+  });
+
   it('states that recovery needs the Secret Key, verbatim', () => {
     renderWithProviders(<RecoverPage />);
     expect(

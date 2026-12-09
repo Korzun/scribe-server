@@ -4,6 +4,7 @@ import { useToast } from '@korzun/design/toast';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { ScribeLogo } from '~/component';
 import { useRememberedSecretKey } from '~/hook/use-remembered-secret-key';
 import { useSubmit } from '~/hook/use-submit';
 import { recover } from '~/lib/account';
@@ -71,6 +72,7 @@ export const RecoverPage = () => {
 
   return (
     <Page type="form">
+      <ScribeLogo />
       <Card title="Forgot password">
         <form onSubmit={submitAction}>
           <Space direction="vertical" gap="xxl">

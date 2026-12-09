@@ -21,3 +21,4 @@ export { ReprocessMark } from './reprocess-mark';
 export { RevokeAssistantModal } from './revoke-assistant-modal';
 export { AssistantRow } from './assistant-row';
 export { UnreachableState } from './unreachable-state';
+export { ScribeLogo } from './scribe-logo';
