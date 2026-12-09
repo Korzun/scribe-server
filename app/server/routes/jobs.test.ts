@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { blobAad, seal } from '../crypto/seal';
-import { JOB_LEASE_MS, MAX_JOB_ATTEMPTS } from '../services/jobs';
+import { FAILED_SHOWN_MS, JOB_LEASE_MS, MAX_JOB_ATTEMPTS } from '../services/jobs';
 import { createHarness, type Harness } from '../test-support/harness';
 import {
   JOB_LEASE_MS as CLIENT_LEASE_MS,
@@ -274,5 +274,40 @@ describe('claim, heartbeat, complete', () => {
       outcome: 'lapsed',
       attempts: MAX_JOB_ATTEMPTS,
     });
+  });
+});
+
+describe('what each meeting shows about reprocessing', () => {
+  const byMeeting = async () =>
+    (
+      (await client.listJobs(owner.deviceToken)).body.meetings as unknown as Array<{
+        meetingId: string;
+        status: string;
+      }>
+    ).map((j) => `${j.meetingId === meeting ? 'meeting' : '?'}:${j.status}`);
+
+  it('shows an open job, then its failure, and a later success clears it', async () => {
+    expect(await byMeeting()).toEqual([]);
+    const first = (await enqueue()).body.job!;
+    expect(await byMeeting()).toEqual(['meeting:queued']);
+    await client.claimJob(owner.deviceToken);
+    expect(await byMeeting()).toEqual(['meeting:leased']);
+    await client.completeJob(owner.deviceToken, first.id, { outcome: 'failed', note: 'no audio' });
+    expect(await byMeeting()).toEqual(['meeting:failed']);
+
+    h.now.value += 1000;
+    const second = (await enqueue(meeting, 'try again')).body.job!;
+    expect(await byMeeting()).toEqual(['meeting:queued']);
+    await client.claimJob(owner.deviceToken);
+    await client.completeJob(owner.deviceToken, second.id, { outcome: 'ok' });
+    expect(await byMeeting()).toEqual([]);
+  });
+
+  it(`a failure stops showing after ${FAILED_SHOWN_MS / 86_400_000} days`, async () => {
+    const job = (await enqueue()).body.job!;
+    await client.claimJob(owner.deviceToken);
+    await client.completeJob(owner.deviceToken, job.id, { outcome: 'failed' });
+    h.now.value += FAILED_SHOWN_MS;
+    expect(await byMeeting()).toEqual([]);
   });
 });
