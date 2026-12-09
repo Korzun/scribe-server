@@ -233,7 +233,7 @@ Options:
 | `public_url` | *(none)* | The `https` origin the tunnel serves. Required for MCP, and for the connect flow's issuer. Never derived from the `Host` header. |
 | `trust_proxy_hops` | `0` | As Bookplate. Behind the tunnel it is `1`. |
 | `library_dir` | `scribe` | Sub-directory of `/media` holding blobs. |
-| `setup_code` | *(none)* | A string the owner sets in Home Assistant. Presenting it is what authorizes the two actions the vault's own cryptography cannot: creating the library on a fresh vault, and deleting a library whose keys are lost (§9). Read live from `options.json` on each such request, never cached, so changing the option and restarting rotates it. This is how a vault on a public hostname is not claimable by whoever finds it first. |
+| `setup_code` | *(none)* | A string the owner sets in Home Assistant. Presenting it is what authorizes the one action the vault's own cryptography cannot: creating the library on a fresh vault. (Revised 2026-12-08: it no longer authorizes deleting a library; see §9.) Read live from `options.json` on each such request, never cached, so changing the option and restarting rotates it. This is how a vault on a public hostname is not claimable by whoever finds it first. |
 | `log_level` | `info` | |
 
 There is no `username`/`password` option. The password is half of the
@@ -433,14 +433,13 @@ that hold it (§5 says why iCloud Keychain is not one).
 are unchanged (§3). Only the next browser sign-in and the next password
 change need the new password.
 
-**Lost the Secret Key:** nothing can be done. The admin page says so in
-those words, and offers to delete the library and start over. That
-deletion cannot be authorized by anything the vault's cryptography knows,
-because the owner has lost it, so it is authorized by the one thing
-outside it: the `setup_code` option, read live from `options.json` at the
-moment of the request. The flow is "set or change `setup_code` in Home
-Assistant, restart the add-on, type it here, type DELETE". The same code
-then protects re-creation. Rotating it is editing the option.
+**Lost the Secret Key:** nothing can be done. To start over, the owner
+deletes the library on the host: uninstall the add-on (which removes its
+data) and delete the `/media/<library_dir>` folder, then install it again
+and create a new library with the `setup_code`. (Revised 2026-12-08: the
+admin page used to offer the deletion, authorized by the setup code; nothing
+reachable over the network can delete the library now, so the vault keeps no
+reset gate or epoch either.)
 
 **Lost the Macs, have the kit:** enrol a new Mac with the password and the
 Secret Key. Every artifact comes down; audio stays on the vault.
@@ -636,8 +635,10 @@ Four plans, in sequence, each shippable alone:
 - `uploaded_at` left in plaintext.
 - A password change or recovery never invalidates a device token; "revoke
   device" is the only way to cut a Mac off.
-- `setup_code` is live configuration and gates both creation and
-  keys-lost deletion; there is no separate reset option.
+- `setup_code` is live configuration and gates creation. (Revised
+  2026-12-08: there is no keys-lost deletion over the network; an owner who
+  has lost the Secret Key deletes the add-on's data on the host and creates a
+  new library.)
 - No iCloud Keychain under the current signing identity; the kit, QR and
   paste are the enrolment story.
 - `labels` conflicts are a three-way merge with "mine wins" on a true

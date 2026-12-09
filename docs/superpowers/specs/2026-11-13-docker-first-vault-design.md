@@ -98,7 +98,7 @@ then default**, for every knob, with no exceptions.
 | `PORT` | `3000` | — | Listen port. |
 | `PUBLIC_URL` | *(none)* | `public_url` | The `https` origin clients use. |
 | `TRUST_PROXY_HOPS` | `0` | `trust_proxy_hops` | Proxy hops to trust for the client IP. |
-| `SETUP_CODE` | *(none)* | `setup_code` | Gates library creation and the keys-lost reset. At least 12 characters, else treated as unset. |
+| `SETUP_CODE` | *(none)* | `setup_code` | Gates library creation. At least 12 characters, else treated as unset. |
 | `LOG_LEVEL` | `info` | `log_level` | `debug`, `info`, `warn` or `error`. |
 
 Two changes from today:
@@ -108,7 +108,8 @@ Two changes from today:
   the container runs, so in Docker the "read live" property of the original
   design means: change or remove the variable and redeploy. The README
   tells the operator to remove it once the library exists and set it again
-  only for a keys-lost reset. Coolify operators mark it as a runtime (not
+  only to create a new library (after a keys-lost start-over, which deletes
+  the data on the host: there is no reset route, revised 2026-12-08). Coolify operators mark it as a runtime (not
   build-time) variable.
 - **The default blob location moves under `DATA_DIR`.** With no
   `options.json` and no `BLOBS_DIR`, blobs go to `/data/blobs`, so a plain
@@ -245,8 +246,9 @@ a library present redirects to `/login`.
    codes somewhere safe.* The create button is disabled until it is ticked.
 3. **Create.** `POST /api/v1/library` with the setup code, salts,
    verifiers and wraps. On 201 the page signs in with the derived auth key
-   (the existing session flow), remembers the Secret Key in local storage
-   as the login page does, and lands on the dashboard. On 403 (wrong or
+   (the existing session flow) and lands on the dashboard. It does not
+   remember the Secret Key: that is the sign-in page's opt-in (web library
+   design, "Remembering the Secret Key"). On 403 (wrong or
    missing setup code) it says so and keeps the generated kit on screen so
    the owner can retry without a new one. On 409 (a library appeared
    meanwhile) it sends the owner to sign in.

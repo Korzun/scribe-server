@@ -50,7 +50,8 @@ Scribe does the same with the Library Key (LK):
 4. **Reload or new tab:** the refresh cookie gets an access token as today; the client asks for
    the bundle, opens it with the device key, and holds LK in memory. No password.
 5. **Lock:** the vault deletes the bundle and the client deletes the device key and drops LK. The
-   next visit asks for the password (the Secret Key is still remembered).
+   next visit asks for the password, and for the Secret Key too unless the owner ticked
+   "Remember me" at sign-in (see "Remembering the Secret Key").
 
 Why not unlock from the session token itself: the token travels to the vault on every request,
 so a key derived from it would let the vault read the library, against "nothing stored on the
@@ -66,17 +67,25 @@ vault is readable without keys the owner holds". The MCP path accepts that for a
 That matches 1Password's two-part requirement; their browser device key is stored "lightly
 obfuscated" on disk, ours is a non-extractable WebCrypto key, at least as strong.
 
-### Idle lock: 1 hour
+### Session timeout: 1 hour, which signs out and locks together
+
+Revised 2026-12-08: there is no "signed in but locked" state. A browser is signed in exactly while
+it can read the library, so the idle hour that locks it is the session timeout that signs it out.
 
 - **Idle means no input in any Scribe tab**: no pointer, key or scroll events. Background token
-  refreshes (every 15 min) are not activity, or an open tab would never lock.
+  refreshes (every 15 min) are not activity, or an open tab would never time out.
 - The client reports activity at most once every 5 minutes while there is input
   (`POST /api/v1/session/activity`). The vault records `lastActiveAt` on the session.
-- The vault releases the bundle only while `now − lastActiveAt < 1 h`; past that it deletes it and
-  answers `404`, and the client shows the Unlock screen.
-- An open tab also locks itself: after 1 h with no input it drops LK and shows the Unlock screen,
-  without waiting for a request.
-- **Lock now** in the Account page; **Sign out** locks too.
+- A session is live while `now − lastActiveAt < 1 h`. Past that the vault ends it: the session,
+  its refresh tokens and its bundle go together, every access token it issued stops working at
+  once (owner auth checks the session on each request), and a refresh is refused.
+- An open tab signs itself out after 1 h with no input, without waiting for a request. The
+  sign-in page gives no reason: being signed out after inactivity is expected.
+- Sign-in unlocks as it signs in; if the key cannot be unwrapped or parked, it signs straight back
+  out. A reload that cannot get the key back (refused, or no device key here) signs out too, and
+  the vault ends a session that asks for a bundle it does not hold. An unreachable vault keeps
+  everything for a retry.
+- There is no Lock now: **Sign out** is the lock.
 
 ### Vault changes
 
@@ -87,9 +96,8 @@ obfuscated" on disk, ours is a non-extractable WebCrypto key, at least as strong
   `createdAt`. At most one per session.
 - **Routes** (session auth only, never a device token):
   - `PUT /api/v1/session/unlock` stores the bundle for this session (replaces any).
-  - `GET /api/v1/session/unlock` returns it while the session is active within the hour, else
-    deletes it and answers `404`.
-  - `DELETE /api/v1/session/unlock` locks.
+  - `GET /api/v1/session/unlock` returns it while the session is live; a session without one is
+    ended (`404`).
   - `POST /api/v1/session/activity` sets `lastActiveAt`.
   - `DELETE /api/v1/session` (sign-out) deletes the session, its refresh tokens and its bundle.
 - Nothing logs a bundle, a device key or a session id with anything else.
@@ -199,7 +207,7 @@ fixtures, so the page reads a meeting the way the Mac does.
 ## Build order
 
 1. Vault: browser sessions, unlock bundle, activity, batch blob read. Client: v2 opening, device
-   key, Unlock screen, idle lock, Lock now.
+   key, the session timeout (first built as an Unlock screen, an idle lock and Lock now).
 2. The meeting list as the landing page.
 3. The meeting page, transcript first, then the timeline.
 4. Demo data: `scripts/seed-demo-meetings.ts` seeds a vault with six meetings (titles,
@@ -211,3 +219,25 @@ fixtures, so the page reads a meeting the way the Mac does.
 2. Search deferred (§3).
 3. A device key per password unlock, rather than one per browser kept across unlocks: it makes
    a lock also forget the device key, at the cost of nothing.
+
+## Remembering the Secret Key (revised 2026-12-08)
+
+As in Context, remembering is the owner's choice at sign-in, off by default:
+
+- **Opt-in.** The sign-in page has a "Remember me" checkbox under the
+  Secret Key field. Only a successful sign-in with it ticked remembers the key. Setup, recovery
+  and approving an assistant never remember it.
+- **Kept unreadable.** The key is imported as a WebCrypto HKDF key with `extractable: false` and
+  the single usage `deriveBits`, and stored in IndexedDB (`scribe-secret-key` / `keys` /
+  `secretKey`). The key derivation takes it in place of the typed bytes, so script on the page,
+  Scribe included, can use it but never read it back. Account therefore no longer shows or copies
+  the Secret Key; the Emergency Kit is where it is read from.
+- **Remembered.** The sign-in page asks only for the password, and the password, recovery code and
+  recovery forms use the remembered key instead of asking for it.
+- **Forget this device.** A button below the sign-in card, next to "Forgot password", shown only
+  while a key is remembered. It deletes the key, and the Secret Key field returns. A failure says
+  so ("Couldn't forget the Secret Key on this device").
+- **Never blocks.** Every IndexedDB failure or a call that takes over 2 s counts as "nothing
+  remembered", and the owner types the key.
+- **Upgrade.** A key an earlier version kept as text in `localStorage['scribe:secret-key']` is
+  moved into the store on the next load and the text deleted.
