@@ -12,15 +12,15 @@ const LoginProbe = () => {
   return <div>login page from {from?.pathname}</div>;
 };
 
-const renderAt = (signedIn: boolean, loading = false) =>
+const renderAt = (signedIn: boolean, loading = false, signedOutOnPurpose = false) =>
   renderWithProviders(
     <Routes>
       <Route element={<ProtectedRoute />}>
-        <Route path="/" element={<div>dashboard</div>} />
+        <Route path="/account" element={<div>dashboard</div>} />
       </Route>
       <Route path="/login" element={<LoginProbe />} />
     </Routes>,
-    { auth: { signedIn, loading }, initialEntries: ['/'] }
+    { auth: { signedIn, loading, signedOutOnPurpose }, initialEntries: ['/account'] }
   );
 
 describe('ProtectedRoute', () => {
@@ -36,6 +36,11 @@ describe('ProtectedRoute', () => {
 
   it('redirects to /login when signed out, remembering where it came from', () => {
     renderAt(false);
-    expect(screen.getByText('login page from /')).toBeInTheDocument();
+    expect(screen.getByText('login page from /account')).toBeInTheDocument();
+  });
+
+  it('remembers no page after a sign-out the owner chose, so signing in starts at home', () => {
+    renderAt(false, false, true);
+    expect(screen.getByText(/^login page from\s*$/)).toBeInTheDocument();
   });
 });

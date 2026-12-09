@@ -1,12 +1,9 @@
-import type { Library, Prisma, PrismaClient } from '@prisma/client';
+import type { Library, PrismaClient } from '@prisma/client';
 import * as argon2 from 'argon2';
 
 import { logger } from '../logger';
 import { generateId } from '../utils/id';
-import type { BlobStore } from './blob-store';
 import { newDeviceToken } from './device';
-import type { JwtSecret } from './token';
-import { withVaultReset, withVaultWriter } from './vault-gate';
 
 const log = logger('Library');
 
@@ -80,42 +77,38 @@ export async function createLibrary(
       ? null
       : { name: input.device.name, id: generateId(), ...newDeviceToken() };
 
-  // Shared vault gate: a creation never lands between a reset's wipe and its
-  // file removal.
-  await withVaultWriter(undefined, () =>
-    prisma.$transaction(async (tx) => {
-      if ((await tx.library.count()) > 0) throw new LibraryExistsError();
-      await tx.library.create({
+  await prisma.$transaction(async (tx) => {
+    if ((await tx.library.count()) > 0) throw new LibraryExistsError();
+    await tx.library.create({
+      data: {
+        id: input.libraryId,
+        createdAt: now,
+        passwordSalt: bytes(input.passwordSalt),
+        recoverySalt: bytes(input.recoverySalt),
+        authVerifier,
+        passwordWrap: bytes(input.passwordWrap),
+      },
+    });
+    await tx.recoveryCode.createMany({
+      data: input.recoveryCodes.map((c, i) => ({
+        id: generateId(),
+        libraryId: input.libraryId,
+        authVerifier: codeVerifiers[i],
+        wrap: bytes(c.wrap),
+      })),
+    });
+    if (device !== null) {
+      await tx.device.create({
         data: {
-          id: input.libraryId,
+          id: device.id,
+          libraryId: input.libraryId,
+          name: device.name,
+          tokenHash: device.tokenHash,
           createdAt: now,
-          passwordSalt: bytes(input.passwordSalt),
-          recoverySalt: bytes(input.recoverySalt),
-          authVerifier,
-          passwordWrap: bytes(input.passwordWrap),
         },
       });
-      await tx.recoveryCode.createMany({
-        data: input.recoveryCodes.map((c, i) => ({
-          id: generateId(),
-          libraryId: input.libraryId,
-          authVerifier: codeVerifiers[i],
-          wrap: bytes(c.wrap),
-        })),
-      });
-      if (device !== null) {
-        await tx.device.create({
-          data: {
-            id: device.id,
-            libraryId: input.libraryId,
-            name: device.name,
-            tokenHash: device.tokenHash,
-            createdAt: now,
-          },
-        });
-      }
-    })
-  );
+    }
+  });
 
   if (device === null) {
     log.info(`Library created: ${input.libraryId}, no device yet`);
@@ -166,106 +159,6 @@ export async function libraryStorage(prisma: PrismaClient): Promise<{
     meetingCount,
     deletedMeetingCount: Number(bin[0]?.n ?? 0),
   };
-}
-
-/**
- * Every table the keys-lost reset empties, children first. `settings` is the
- * one table left alone (the signing secret and other instance state are not
- * the library's). A new table that holds library data is one more line here.
- * The wiped uploads' part directories are left for the next sweep
- * (services/upload-session.ts removes any directory with no row behind it).
- */
-const RESET_TABLES: ReadonlyArray<(db: PrismaClient) => Prisma.PrismaPromise<unknown>> = [
-  (db) => db.job.deleteMany(),
-  (db) => db.mcpToken.deleteMany(),
-  (db) => db.mcpAuthorizationCode.deleteMany(),
-  (db) => db.mcpGrant.deleteMany(),
-  (db) => db.mcpClient.deleteMany(),
-  (db) => db.upload.deleteMany(),
-  (db) => db.change.deleteMany(),
-  (db) => db.blob.deleteMany(),
-  (db) => db.meeting.deleteMany(),
-  (db) => db.refreshToken.deleteMany(),
-  (db) => db.unlockBundle.deleteMany(),
-  (db) => db.browserSession.deleteMany(),
-  (db) => db.device.deleteMany(),
-  (db) => db.recoveryCode.deleteMany(),
-  (db) => db.library.deleteMany(),
-];
-
-/** The `settings` key holding the reset epoch (services/vault-gate.ts); `settings` survives the reset. */
-export const RESET_EPOCH_KEY = 'reset_epoch';
-
-/**
- * The persisted reset epoch, `0` when no reset has ever happened. Read at
- * boot and handed to `initEpoch`. Anything but a non-negative integer is a
- * corrupt row, and the vault refuses to start rather than guess.
- */
-export async function loadResetEpoch(prisma: PrismaClient): Promise<number> {
-  const row = await prisma.setting.findUnique({ where: { key: RESET_EPOCH_KEY } });
-  if (row === null) return 0;
-  if (!/^\d{1,15}$/.test(row.value)) throw new Error('settings.reset_epoch is not an integer');
-  return Number(row.value);
-}
-
-/** Writes the reset epoch to `settings`; the reset does this before moving the in-memory value. */
-function persistResetEpoch(prisma: PrismaClient, next: number): Promise<void> {
-  return prisma.setting
-    .upsert({
-      where: { key: RESET_EPOCH_KEY },
-      create: { key: RESET_EPOCH_KEY, value: String(next) },
-      update: { value: String(next) },
-    })
-    .then(() => undefined);
-}
-
-/**
- * Deletes the library and everything in it (spec §9, "Lost the Secret Key").
- * Nothing the vault's cryptography knows can authorise this, since the owner
- * has lost it; the route authorises it with the live setup code instead.
- *
- * All of it runs holding the vault gate exclusive (services/vault-gate.ts):
- * writes already in flight finish first (and are wiped with the rest), and
- * any request that authenticated before the reset is refused afterwards, so
- * nothing of the old library can land in the next one.
- *
- * In order: every row goes in one transaction, so a failure there leaves the
- * library whole. Then, at once, the signing secret is rotated, so no browser
- * access token of the old library is accepted by the next one (refresh
- * tokens went with the tables). Then the files are removed (unreadable
- * ciphertext under a key nobody holds; a crash before this leaves them for
- * the next reset). Last, the epoch moves: persisted to `settings` first,
- * then in memory (see `withVaultReset`). A failed rotation is still followed by the file removal,
- * and reported as `'rotation_failed'`: the library is gone, but the caller
- * must not claim success. Its log line names the error's class and code
- * only: a Prisma error can echo its arguments, and the argument is the new
- * secret.
- */
-export function resetLibrary(
-  prisma: PrismaClient,
-  blobStore: BlobStore,
-  jwtSecret: JwtSecret
-): Promise<'ok' | 'rotation_failed'> {
-  return withVaultReset(
-    async () => {
-      await prisma.$transaction(RESET_TABLES.map((deleteAll) => deleteAll(prisma)));
-      let outcome: 'ok' | 'rotation_failed' = 'ok';
-      try {
-        await jwtSecret.rotate();
-      } catch (err) {
-        const errorClass = err instanceof Error ? err.name : typeof err;
-        const errno = (err as { code?: unknown } | null)?.code;
-        log.error(
-          `Library deleted, but rotating the signing secret failed: ${errorClass}${typeof errno === 'string' ? ` (${errno})` : ''}`
-        );
-        outcome = 'rotation_failed';
-      }
-      await blobStore.clear();
-      log.info('Library deleted (keys-lost reset)');
-      return outcome;
-    },
-    (next) => persistResetEpoch(prisma, next)
-  );
 }
 
 /** How many recovery codes are still spendable. */

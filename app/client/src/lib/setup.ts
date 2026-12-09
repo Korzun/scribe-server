@@ -37,6 +37,8 @@ export type Kit = {
   recoveryCodes: string[];
   /** The password-derived auth key, base64: what signs the owner in right after creation. */
   authKey: string;
+  /** The password-derived key-encryption key: what unlocks the library right after creation. In memory only. */
+  kek: Uint8Array;
   request: CreateLibraryRequest;
 };
 
@@ -76,6 +78,7 @@ export async function prepareLibrary(password: string): Promise<Kit> {
     secretKey: formatSecretKey(secretKey),
     recoveryCodes: codes.map(formatRecoveryCode),
     authKey: toBase64(authKey),
+    kek,
     request: {
       libraryId,
       passwordSalt: toBase64(passwordSalt),

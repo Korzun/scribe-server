@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { changePassword, recover, regenerateRecoveryCodes, resetLibrary } from './account';
+import { changePassword, recover, regenerateRecoveryCodes } from './account';
 import { fromBase64, fromHex, toBase64, toHex, utf8 } from './bytes';
 import { formatSecretKey, parseRecoveryCode } from './codes';
 import { deriveAccountKeys } from './kdf';
@@ -67,10 +67,6 @@ const vault = async (url: string, init?: RequestInit): Promise<Response> => {
         : json(401, { error: 'Invalid credentials' });
     case 'POST /api/v1/recovery/rc1/password':
       return noContent();
-    case 'DELETE /api/v1/library':
-      return body.setupCode === 'setup-123'
-        ? noContent()
-        : json(403, { error: 'Wrong setup code' });
     default:
       throw new Error(`unexpected fetch ${route}`);
   }
@@ -268,20 +264,5 @@ describe('wrong or malformed secrets', () => {
       await recover({ code: 'NOT-A-CODE', secretKey: v.formatted.secretKey, newPassword: 'b' })
     ).toEqual({ ok: false, status: 400, error: 'Invalid recovery code' });
     expect(calls).toEqual([]);
-  });
-});
-
-describe('resetLibrary', () => {
-  it('deletes the library with the setup code and the confirmation word', async () => {
-    expect((await resetLibrary({ setupCode: 'setup-123' })).ok).toBe(true);
-    expect(lastBody('/api/v1/library', 'DELETE')).toEqual({
-      setupCode: 'setup-123',
-      confirm: 'DELETE',
-    });
-    expect(await resetLibrary({ setupCode: 'wrong' })).toMatchObject({
-      ok: false,
-      status: 403,
-      error: 'Wrong setup code',
-    });
   });
 });

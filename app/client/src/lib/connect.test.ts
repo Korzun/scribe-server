@@ -138,7 +138,6 @@ describe('approveConnection', () => {
           tokenWrapAad(LIBRARY_ID, 'access', posted.codeHash as string)
         )
       ).rejects.toThrow();
-      expect(result.body.secretKey).toBe(formatSecretKey(SECRET_KEY));
     },
     SLOW
   );

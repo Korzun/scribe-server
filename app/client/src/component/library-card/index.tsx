@@ -1,4 +1,4 @@
-import { Card, EmptyState, MetaLine, Space, Text } from '@korzun/design/component';
+import { Card, EmptyState, MetaLine, Text } from '@korzun/design/component';
 import { Button, ConfirmModal } from '@korzun/design/control';
 import { useState } from 'react';
 
@@ -16,9 +16,9 @@ export type LibraryCardProps = {
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * What the vault holds for this library, in one line, and the deleted
- * meetings whose files are still waiting to be emptied, with Empty now in the
- * footer while there are any.
+ * What the vault holds for this library, in one line, ending with the deleted
+ * meetings whose files are still waiting to be emptied, and Empty trash in the
+ * header while there are any.
  */
 export const LibraryCard = ({ storage, failed = false, onPurge }: LibraryCardProps) => {
   const [confirming, setConfirming] = useState(false);
@@ -37,11 +37,11 @@ export const LibraryCard = ({ storage, failed = false, onPurge }: LibraryCardPro
       title="Library"
       {...(deleted > 0
         ? {
-            footer: (
-              <Button danger onClick={() => setConfirming(true)}>
-                Empty now
-              </Button>
-            ),
+            headerAction: [
+              <Button key="empty" type="link" danger onClick={() => setConfirming(true)}>
+                Empty trash
+              </Button>,
+            ],
           }
         : {})}
     >
@@ -50,30 +50,22 @@ export const LibraryCard = ({ storage, failed = false, onPurge }: LibraryCardPro
       ) : !storage ? (
         <EmptyState title="Loading…" />
       ) : (
-        <Space direction="vertical" gap="sm">
-          <Text size="sm">
-            <MetaLine
-              separator="·"
-              items={[
-                count(storage.meetingCount, 'meeting', 'meetings'),
-                count(storage.blobCount, 'file', 'files'),
-                `${formatBytes(storage.blobBytes)} stored`,
-              ]}
-            />
-          </Text>
-          {deleted > 0 && (
-            <Text size="sm" tone="secondary">
-              {count(deleted, 'deleted meeting is', 'deleted meetings are')} waiting to be emptied.
-              The vault empties them seven days after they were deleted; Empty now does it straight
-              away.
-            </Text>
-          )}
-        </Space>
+        <Text size="sm">
+          <MetaLine
+            separator="·"
+            items={[
+              count(storage.meetingCount, 'meeting', 'meetings'),
+              count(storage.blobCount, 'file', 'files'),
+              `${formatBytes(storage.blobBytes)} stored`,
+              ...(deleted > 0 ? [count(deleted, 'deleted meeting', 'deleted meetings')] : []),
+            ]}
+          />
+        </Text>
       )}
       <ConfirmModal
         isOpen={confirming}
-        title="Empty now"
-        confirmText="Empty now"
+        title="Empty trash"
+        confirmText="Empty trash"
         danger
         loading={purging}
         onCancel={() => setConfirming(false)}

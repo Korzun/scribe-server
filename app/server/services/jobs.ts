@@ -15,7 +15,6 @@ import type { Job, PrismaClient } from '@prisma/client';
 import { logger } from '../logger';
 import { generateId } from '../utils/id';
 import { withKeyLock } from './keyed-lock';
-import { withVaultWriter } from './vault-gate';
 
 const log = logger('Jobs');
 
@@ -77,30 +76,28 @@ export const viewJob = (row: Job): JobView => ({
  */
 export async function enqueueJob(
   { prisma, now }: JobsDeps,
-  input: { meetingId: string; reason: string; requestedBy: string; epoch?: number }
+  input: { meetingId: string; reason: string; requestedBy: string }
 ): Promise<{ job: JobView; created: boolean } | null> {
-  return withVaultWriter(input.epoch, () =>
-    withKeyLock(CLAIM_LOCK, async () => {
-      const meeting = await prisma.meeting.findUnique({ where: { id: input.meetingId } });
-      if (meeting === null || meeting.deletedAt !== null) return null;
-      const queued = await prisma.job.findFirst({
-        where: { meetingId: input.meetingId, status: 'queued' },
-      });
-      if (queued !== null) return { job: viewJob(queued), created: false };
-      const row = await prisma.job.create({
-        data: {
-          id: generateId(),
-          meetingId: input.meetingId,
-          reason: input.reason,
-          requestedBy: input.requestedBy,
-          status: 'queued',
-          createdAt: now(),
-        },
-      });
-      log.info(`Job enqueued: ${row.id} for meeting ${row.meetingId}`);
-      return { job: viewJob(row), created: true };
-    })
-  );
+  return withKeyLock(CLAIM_LOCK, async () => {
+    const meeting = await prisma.meeting.findUnique({ where: { id: input.meetingId } });
+    if (meeting === null || meeting.deletedAt !== null) return null;
+    const queued = await prisma.job.findFirst({
+      where: { meetingId: input.meetingId, status: 'queued' },
+    });
+    if (queued !== null) return { job: viewJob(queued), created: false };
+    const row = await prisma.job.create({
+      data: {
+        id: generateId(),
+        meetingId: input.meetingId,
+        reason: input.reason,
+        requestedBy: input.requestedBy,
+        status: 'queued',
+        createdAt: now(),
+      },
+    });
+    log.info(`Job enqueued: ${row.id} for meeting ${row.meetingId}`);
+    return { job: viewJob(row), created: true };
+  });
 }
 
 /** The queued jobs and the lapsed leases, oldest first: everything a claim may hand out. */
@@ -120,43 +117,41 @@ const claimable = (prisma: PrismaClient, at: number) =>
  */
 export async function claimJob(
   { prisma, now }: JobsDeps,
-  input: { deviceId: string; epoch?: number }
+  input: { deviceId: string }
 ): Promise<JobView | null> {
-  return withVaultWriter(input.epoch, () =>
-    withKeyLock(CLAIM_LOCK, async () => {
-      const at = now();
-      for (const candidate of await claimable(prisma, at)) {
-        if (candidate.status === 'leased' && candidate.attempts >= MAX_JOB_ATTEMPTS) {
-          await prisma.job.update({
-            where: { id: candidate.id },
-            data: {
-              status: 'failed',
-              outcome: 'lapsed',
-              finishedAt: at,
-              finishedByDeviceId: candidate.leaseDeviceId,
-              leaseDeviceId: null,
-              leaseExpiresAt: null,
-            },
-          });
-          log.warn(`Job failed after ${candidate.attempts} lapsed leases: ${candidate.id}`);
-          continue;
-        }
-        const row = await prisma.job.update({
+  return withKeyLock(CLAIM_LOCK, async () => {
+    const at = now();
+    for (const candidate of await claimable(prisma, at)) {
+      if (candidate.status === 'leased' && candidate.attempts >= MAX_JOB_ATTEMPTS) {
+        await prisma.job.update({
           where: { id: candidate.id },
           data: {
-            status: 'leased',
-            attempts: candidate.attempts + 1,
-            leaseDeviceId: input.deviceId,
-            leaseExpiresAt: at + JOB_LEASE_MS,
-            startedAt: candidate.startedAt ?? at,
+            status: 'failed',
+            outcome: 'lapsed',
+            finishedAt: at,
+            finishedByDeviceId: candidate.leaseDeviceId,
+            leaseDeviceId: null,
+            leaseExpiresAt: null,
           },
         });
-        log.info(`Job claimed: ${row.id} by device ${input.deviceId} (attempt ${row.attempts})`);
-        return viewJob(row);
+        log.warn(`Job failed after ${candidate.attempts} lapsed leases: ${candidate.id}`);
+        continue;
       }
-      return null;
-    })
-  );
+      const row = await prisma.job.update({
+        where: { id: candidate.id },
+        data: {
+          status: 'leased',
+          attempts: candidate.attempts + 1,
+          leaseDeviceId: input.deviceId,
+          leaseExpiresAt: at + JOB_LEASE_MS,
+          startedAt: candidate.startedAt ?? at,
+        },
+      });
+      log.info(`Job claimed: ${row.id} by device ${input.deviceId} (attempt ${row.attempts})`);
+      return viewJob(row);
+    }
+    return null;
+  });
 }
 
 export type LeaseOutcome<T> =
@@ -183,46 +178,42 @@ async function heldLease(
 /** Extends the lease by `JOB_LEASE_MS` from now. A lapsed or reassigned lease is `not_yours`. */
 export async function heartbeatJob(
   { prisma, now }: JobsDeps,
-  input: { id: string; deviceId: string; epoch?: number }
+  input: { id: string; deviceId: string }
 ): Promise<LeaseOutcome<{ leaseExpiresAt: number }>> {
-  return withVaultWriter(input.epoch, () =>
-    withKeyLock(CLAIM_LOCK, async () => {
-      const at = now();
-      const held = await heldLease(prisma, input.id, input.deviceId, at);
-      if (!held.ok) return held;
-      const leaseExpiresAt = at + JOB_LEASE_MS;
-      await prisma.job.update({ where: { id: input.id }, data: { leaseExpiresAt } });
-      return { ok: true, value: { leaseExpiresAt } };
-    })
-  );
+  return withKeyLock(CLAIM_LOCK, async () => {
+    const at = now();
+    const held = await heldLease(prisma, input.id, input.deviceId, at);
+    if (!held.ok) return held;
+    const leaseExpiresAt = at + JOB_LEASE_MS;
+    await prisma.job.update({ where: { id: input.id }, data: { leaseExpiresAt } });
+    return { ok: true, value: { leaseExpiresAt } };
+  });
 }
 
 /** Closes the job with the outcome the Mac reports. The lease must still be this device's. */
 export async function completeJob(
   { prisma, now }: JobsDeps,
-  input: { id: string; deviceId: string; outcome: 'ok' | 'failed'; note?: string; epoch?: number }
+  input: { id: string; deviceId: string; outcome: 'ok' | 'failed'; note?: string }
 ): Promise<LeaseOutcome<JobView>> {
-  return withVaultWriter(input.epoch, () =>
-    withKeyLock(CLAIM_LOCK, async () => {
-      const at = now();
-      const held = await heldLease(prisma, input.id, input.deviceId, at);
-      if (!held.ok) return held;
-      const row = await prisma.job.update({
-        where: { id: input.id },
-        data: {
-          status: input.outcome === 'ok' ? 'done' : 'failed',
-          outcome: input.outcome,
-          note: input.note ?? null,
-          finishedAt: at,
-          finishedByDeviceId: input.deviceId,
-          leaseDeviceId: null,
-          leaseExpiresAt: null,
-        },
-      });
-      log.info(`Job ${row.status}: ${row.id} (${row.outcome})`);
-      return { ok: true, value: viewJob(row) };
-    })
-  );
+  return withKeyLock(CLAIM_LOCK, async () => {
+    const at = now();
+    const held = await heldLease(prisma, input.id, input.deviceId, at);
+    if (!held.ok) return held;
+    const row = await prisma.job.update({
+      where: { id: input.id },
+      data: {
+        status: input.outcome === 'ok' ? 'done' : 'failed',
+        outcome: input.outcome,
+        note: input.note ?? null,
+        finishedAt: at,
+        finishedByDeviceId: input.deviceId,
+        leaseDeviceId: null,
+        leaseExpiresAt: null,
+      },
+    });
+    log.info(`Job ${row.status}: ${row.id} (${row.outcome})`);
+    return { ok: true, value: viewJob(row) };
+  });
 }
 
 export type JobsSummary = {

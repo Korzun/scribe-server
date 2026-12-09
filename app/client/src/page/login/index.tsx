@@ -1,17 +1,17 @@
 import { Card, ErrorMessage, Page, Space, Text } from '@korzun/design/component';
-import { Button, TextInput, TextLink } from '@korzun/design/control';
+import { Button, Checkbox, TextInput } from '@korzun/design/control';
 import { useToast } from '@korzun/design/toast';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
+import { ScribeLogo } from '~/component';
 import { useSubmit } from '~/hook/use-submit';
 import { api, serverMessage } from '~/lib/api';
 import { fromBase64, toBase64 } from '~/lib/bytes';
-import { formatSecretKey, parseSecretKey } from '~/lib/codes';
+import { parseSecretKey } from '~/lib/codes';
 import { deriveAccountKeys, passwordBytes } from '~/lib/kdf';
-import { forgetSecretKey, recallSecretKey, rememberSecretKey } from '~/lib/secret-key-store';
+import { forgetSecretKey, loadSecretKey, rememberSecretKey } from '~/lib/secret-key-store';
 import { extractAccessToken } from '~/lib/token';
-import { useAuth } from '~/provider/auth';
 import { useLibraryKey } from '~/provider/library-key';
 import { path } from '~/router';
 
@@ -23,23 +23,24 @@ type Salts = { passwordSalt: string; recoverySalt: string };
 /**
  * Sign-in with the two secrets (spec §3): the password and the Secret Key.
  * Neither leaves the browser; both feed the key derivation here, and only the
- * derived `authKey` is posted. The Secret Key is remembered on this browser
- * after a successful sign-in, so next time only the password is typed.
+ * derived `authKey` is posted. The owner may tick "Remember Secret Key on
+ * this device": it is kept as a non-extractable browser key, and from then on
+ * only the password is asked for, until "Forget this device".
  */
 export const LoginPage = () => {
   const navigate = useNavigate();
   const showToast = useToast();
-  const { signIn } = useAuth();
-  const { adoptKek } = useLibraryKey();
+  const { signIn } = useLibraryKey();
+  // Read once: the next sign-in clears it.
 
   // null while GET /status is in flight.
   const [libraryExists, setLibraryExists] = useState<boolean | null>(null);
   const [password, setPassword] = useState<string | undefined>();
-  const [remembered, setRemembered] = useState<string | null>(() => recallSecretKey());
-  const [secretKeyText, setSecretKeyText] = useState<string | undefined>(
-    () => remembered ?? undefined
-  );
+  const [secretKeyText, setSecretKeyText] = useState<string | undefined>();
   const [keyError, setKeyError] = useState(false);
+  const [remember, setRemember] = useState(false);
+  // The Secret Key this browser remembers: undefined while loading, null when none.
+  const [remembered, setRemembered] = useState<CryptoKey | null | undefined>();
 
   useEffect(() => {
     let cancelled = false;
@@ -48,6 +49,9 @@ export const LoginPage = () => {
       // An unreachable status check still shows the form: sign-in reports
       // the network failure itself, which says more than a blank page.
       setLibraryExists(result.ok ? result.body.libraryExists : true);
+    });
+    void loadSecretKey().then((key) => {
+      if (!cancelled) setRemembered(key);
     });
     return () => {
       cancelled = true;
@@ -60,7 +64,7 @@ export const LoginPage = () => {
   }, [libraryExists, navigate]);
 
   const [submitAction, isPending] = useSubmit(async () => {
-    const secretKey = parseSecretKey(secretKeyText ?? '');
+    const secretKey = remembered ?? parseSecretKey(secretKeyText ?? '');
     if (secretKey === null) {
       setKeyError(true);
       return;
@@ -98,14 +102,12 @@ export const LoginPage = () => {
         showToast('Unexpected response from server', 'error');
         return;
       }
-      // The canonical spelling, whatever grouping or case was typed.
-      const formatted = formatSecretKey(secretKey);
-      rememberSecretKey(formatted);
-      setRemembered(formatted);
-      signIn(accessToken);
-      // Unlock the library with the key sign-in already derived (no second
-      // derivation); a failure only means the meeting pages ask again.
-      void adoptKek(kek);
+      // Only when asked, and only a typed key: a remembered one is kept already.
+      if (remember && secretKey instanceof Uint8Array) await rememberSecretKey(secretKey);
+      // Signed in and unlocked together, with the key sign-in already derived.
+      if (!(await signIn(accessToken, kek))) {
+        showToast("Couldn't unlock your library in this browser — try signing in again", 'error');
+      }
       return;
     }
     switch (result.status) {
@@ -134,17 +136,21 @@ export const LoginPage = () => {
     }
   });
 
-  const forgetKey = () => {
-    forgetSecretKey();
+  const forgetDevice = async () => {
+    if (!(await forgetSecretKey())) {
+      showToast("Couldn't forget the Secret Key on this device", 'error');
+      return;
+    }
     setRemembered(null);
-    setSecretKeyText(undefined);
+    setRemember(false);
   };
 
   // null while the status loads; false while redirecting to setup.
-  if (!libraryExists) return null;
+  if (!libraryExists || remembered === undefined) return null;
 
   return (
     <Page type="form">
+      <ScribeLogo />
       <Card>
         <form onSubmit={submitAction}>
           <Space direction="vertical" gap="xxl">
@@ -157,22 +163,30 @@ export const LoginPage = () => {
                 password
                 value={password}
               />
-              <TextInput
-                placeholder="Secret Key"
-                name="secretKey"
-                autoCapitalize="characters"
-                autoComplete="off"
-                onChange={(next) => {
-                  setSecretKeyText(next);
-                  setKeyError(false);
-                }}
-                value={secretKeyText}
-              />
-              <ErrorMessage>{keyError && "That doesn't look like a Secret Key"}</ErrorMessage>
-              {remembered !== null && (
-                <Text size="sm">
-                  <TextLink onClick={forgetKey}>Forget this key on this browser</TextLink>
-                </Text>
+              {remembered === null && (
+                <>
+                  <TextInput
+                    placeholder="Secret Key"
+                    name="secretKey"
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    onChange={(next) => {
+                      setSecretKeyText(next);
+                      setKeyError(false);
+                    }}
+                    value={secretKeyText}
+                  />
+                  <ErrorMessage>{keyError && "That doesn't look like a Secret Key"}</ErrorMessage>
+                  {/* The box is sized in em, so the smaller text shrinks it too, to the fields' scale. */}
+                  <Text as="div" size="md">
+                    <Checkbox
+                      name="remember"
+                      label="Remember me"
+                      checked={remember}
+                      onChange={setRemember}
+                    />
+                  </Text>
+                </>
               )}
             </Space>
             <Button submit loading={isPending} type="primary">
@@ -181,10 +195,17 @@ export const LoginPage = () => {
           </Space>
         </form>
       </Card>
-      <Space justify="between">
-        <Button to={path.recover()}>Forgot password</Button>
-        <Button to={path.reset()}>Lost everything</Button>
-      </Space>
+      {remembered === null ? (
+        // Alone, it spans the card's width.
+        <Space direction="vertical">
+          <Button to={path.recover()}>Forgot password</Button>
+        </Space>
+      ) : (
+        <Space justify="between" wrap gap="sm">
+          <Button to={path.recover()}>Forgot password</Button>
+          <Button onClick={() => void forgetDevice()}>Forget this device</Button>
+        </Space>
+      )}
     </Page>
   );
 };

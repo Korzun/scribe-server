@@ -2,7 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { rememberSecretKey } from '~/lib/secret-key-store';
+import { parseSecretKey } from '~/lib/codes';
+import { loadSecretKey, rememberSecretKey } from '~/lib/secret-key-store';
 import { renderWithProviders } from '~/test-utils';
 
 import { CAN_DO, ConnectPage, INVALID_LINK, LEAD } from './index';
@@ -19,6 +20,8 @@ vi.mock('~/lib/connect', async (importOriginal) => {
 
 import { approveConnection, denyConnection, loadConsentClient } from '~/lib/connect';
 
+/** A Secret Key in the canonical form, to remember. */
+const REMEMBERED_TEXT = 'A1-AAISE-M2EKV-THPCE-ZVK54-ZXPO74';
 const approve = vi.mocked(approveConnection);
 const deny = vi.mocked(denyConnection);
 const loadClient = vi.mocked(loadConsentClient);
@@ -78,7 +81,7 @@ describe('ConnectPage', () => {
     approve.mockResolvedValue({
       ok: true,
       status: 200,
-      body: { redirectUrl: 'https://client.example/cb?state=xyz&code=abc', secretKey: 'A1-KEY' },
+      body: { redirectUrl: 'https://client.example/cb?state=xyz&code=abc' },
     });
     const user = userEvent.setup();
     renderPage();
@@ -105,16 +108,17 @@ describe('ConnectPage', () => {
     await waitFor(() =>
       expect(assign).toHaveBeenCalledWith('https://client.example/cb?state=xyz&code=abc')
     );
-    expect(localStorage.getItem('scribe:secret-key')).toBe('A1-KEY');
+    // Approving never remembers the key: that is the sign-in page's choice.
+    expect(await loadSecretKey()).toBeNull();
     expect(deny).not.toHaveBeenCalled();
   });
 
   it('uses the remembered Secret Key without asking for it', async () => {
-    rememberSecretKey('A1-REMEMBERED');
+    await rememberSecretKey(parseSecretKey(REMEMBERED_TEXT)!);
     approve.mockResolvedValue({
       ok: true,
       status: 200,
-      body: { redirectUrl: 'https://client.example/cb?code=x', secretKey: 'A1-REMEMBERED' },
+      body: { redirectUrl: 'https://client.example/cb?code=x' },
     });
     const user = userEvent.setup();
     renderPage();
@@ -124,11 +128,11 @@ describe('ConnectPage', () => {
     await user.type(within(dialog).getByPlaceholderText('Password'), 'hunter2');
     await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
-    expect(approve.mock.calls[0]![0].secretKey).toBe('A1-REMEMBERED');
+    expect(approve.mock.calls[0]![0].secretKey).toBeInstanceOf(CryptoKey);
   });
 
   it('a wrong password toasts and leaves the page where it was', async () => {
-    rememberSecretKey('A1-REMEMBERED');
+    await rememberSecretKey(parseSecretKey(REMEMBERED_TEXT)!);
     approve.mockResolvedValue({ ok: false, status: 401, error: 'Invalid credentials' });
     const user = userEvent.setup();
     renderPage();

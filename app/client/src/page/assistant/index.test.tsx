@@ -173,9 +173,9 @@ describe('AssistantPage', () => {
     );
   });
 
-  it('locked, asks to unlock instead of listing calls', async () => {
-    renderPage({ state: { status: 'locked', reason: 'idle' } });
-    expect(await screen.findByText('Meetings are locked')).toBeInTheDocument();
+  it('with the vault unreachable, says so instead of listing calls', async () => {
+    renderPage({ state: { status: 'unreachable' } });
+    expect(await screen.findByText("Couldn't reach the vault")).toBeInTheDocument();
     expect(api.calls(`${CALLS}?limit=100`, 'GET')).toHaveLength(0);
   });
 

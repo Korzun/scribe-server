@@ -11,7 +11,6 @@ import {
   MeetingPage,
   MeetingsPage,
   RecoverPage,
-  ResetPage,
   SetupPage,
 } from '~/page';
 
@@ -27,7 +26,6 @@ export const AppRouter = () => {
         <Route element={<UnprotectedRoute />}>
           <Route path={path.login()} element={<LoginPage />} />
           <Route path={path.recover()} element={<RecoverPage />} />
-          <Route path={path.reset()} element={<ResetPage />} />
           <Route path={path.setup()} element={<SetupPage />} />
         </Route>
 

@@ -11,8 +11,8 @@ export type StatusRouterDeps = {
 };
 
 /**
- * `GET /api/v1/status`, unauthenticated (like library creation, the salts and
- * the keys-lost reset in routes/library.ts). It tells a client
+ * `GET /api/v1/status`, unauthenticated (like library creation and the salts
+ * in routes/library.ts). It tells a client
  * whether this vault already holds a library (so the app knows whether to
  * offer setup or sign-in), which version is running, the public URL the
  * operator configured, and whether the MCP endpoint is on. Nothing about the library's contents or owner is

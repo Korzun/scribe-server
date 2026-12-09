@@ -88,15 +88,15 @@ are add-on options (see "Home Assistant add-on"). Precedence is **environment
 variable, then add-on option, then default**, and a variable set to the empty
 string counts as unset.
 
-| Variable           | Default            | Add-on option      | Purpose                                                                                                                                                                                                                                                                                               |
-| ------------------ | ------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATA_DIR`         | `/data`            | —                  | The SQLite database, in-flight upload parts, and by default the blobs.                                                                                                                                                                                                                                |
-| `BLOBS_DIR`        | `<DATA_DIR>/blobs` | `library_dir`      | Where the encrypted blobs live. Set it (and mount a second volume) to keep blobs on a bigger disk. Under the add-on, `library_dir` places them at `/media/<library_dir>/blobs`.                                                                                                                       |
-| `PORT`             | `3000`             | —                  | Listen port inside the container.                                                                                                                                                                                                                                                                     |
-| `PUBLIC_URL`       | _(none)_           | `public_url`       | The `https` origin clients use (e.g. `https://scribe.example.com`). Never derived from the request. The MCP endpoint and its OAuth server turn on only when this is an `https` origin, and it is their issuer.                                                                                       |
-| `TRUST_PROXY_HOPS` | `0`                | `trust_proxy_hops` | Reverse-proxy hops to trust when resolving a client's IP for rate limiting: `1` for one proxy, `2` for a tunnel in front of a proxy. Trusting a hop you don't run lets a client bypass the limiter, so never set it higher than your real proxy count.                                                |
-| `SETUP_CODE`       | _(none)_           | `setup_code`       | Authorizes creating the library on a fresh vault and the keys-lost reset (see "Recovery"), so it is what stops a stranger claiming a vault on a public hostname. At least **12 characters**; shorter is ignored as if unset. **Remove it once the library exists** and set it again only for a reset. |
-| `LOG_LEVEL`        | `info`             | `log_level`        | `debug`, `info`, `warn` or `error`.                                                                                                                                                                                                                                                                   |
+| Variable           | Default            | Add-on option      | Purpose                                                                                                                                                                                                                                                                               |
+| ------------------ | ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATA_DIR`         | `/data`            | —                  | The SQLite database, in-flight upload parts, and by default the blobs.                                                                                                                                                                                                                |
+| `BLOBS_DIR`        | `<DATA_DIR>/blobs` | `library_dir`      | Where the encrypted blobs live. Set it (and mount a second volume) to keep blobs on a bigger disk. Under the add-on, `library_dir` places them at `/media/<library_dir>/blobs`.                                                                                                       |
+| `PORT`             | `3000`             | —                  | Listen port inside the container.                                                                                                                                                                                                                                                     |
+| `PUBLIC_URL`       | _(none)_           | `public_url`       | The `https` origin clients use (e.g. `https://scribe.example.com`). Never derived from the request. The MCP endpoint and its OAuth server turn on only when this is an `https` origin, and it is their issuer.                                                                        |
+| `TRUST_PROXY_HOPS` | `0`                | `trust_proxy_hops` | Reverse-proxy hops to trust when resolving a client's IP for rate limiting: `1` for one proxy, `2` for a tunnel in front of a proxy. Trusting a hop you don't run lets a client bypass the limiter, so never set it higher than your real proxy count.                                |
+| `SETUP_CODE`       | _(none)_           | `setup_code`       | Authorizes creating the library on a fresh vault, so it is what stops a stranger claiming a vault on a public hostname. At least **12 characters**; shorter is ignored as if unset. **Remove it once the library exists** and set it again only to create a new one (see "Recovery"). |
+| `LOG_LEVEL`        | `info`             | `log_level`        | `debug`, `info`, `warn` or `error`.                                                                                                                                                                                                                                                   |
 
 An environment variable is fixed for the life of the container: to change or
 remove `SETUP_CODE`, change the variable and redeploy (`docker compose up -d`).
@@ -262,16 +262,17 @@ time; the old ones stop working.
 - **Lost the Macs, have the kit:** enrol a new Mac with the password and the
   Secret Key. Every artifact comes down; audio stays on the vault.
 - **Lost the Secret Key:** nothing can be done. The library cannot be opened, by
-  you or by anyone else. The admin page offers to delete the library and start
-  over, and that is authorized by the setup code: set `SETUP_CODE` (at least 12
-  characters) and redeploy, or set the `setup_code` add-on option and restart,
-  type it on the admin page, and type `DELETE`. The same code then protects
-  re-creating the library.
+  you or by anyone else. To start over, delete the library on the host; nothing
+  reachable over the network can, by design. Stop the vault and delete everything
+  in its data volume (`/data`, and `BLOBS_DIR` if you split blobs onto another),
+  or under Home Assistant uninstall the add-on and delete the
+  `/media/<library_dir>` folder. Then start it again with a setup code set and
+  create a new library from the browser, as on first run.
 
-The setup code gates both creating the library and this reset from anyone who
-can reach the vault's address, so it must be at least 12 characters (a shorter
-one is ignored, as if unset) and should not stay configured: **once the library
-exists, remove it**, and set it again only when a reset is needed.
+The setup code gates creating the library from anyone who can reach the vault's
+address, so it must be at least 12 characters (a shorter one is ignored, as if
+unset) and should not stay configured: **once the library exists, remove it**,
+and set it again only to create a new one.
 
 ## Backups
 

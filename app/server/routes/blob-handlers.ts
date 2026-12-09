@@ -128,7 +128,6 @@ export async function handleBlobPut(
     size: bytes.length,
     ifMatch,
     deviceId: req.owner?.via === 'device' ? req.owner.deviceId : null,
-    epoch: req.vaultEpoch,
   });
   sendPutResult(res, result);
 }

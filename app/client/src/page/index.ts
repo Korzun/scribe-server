@@ -9,5 +9,4 @@ export { LoginPage } from './login';
 export { MeetingPage } from './meeting';
 export { MeetingsPage } from './meetings';
 export { RecoverPage } from './recover';
-export { ResetPage } from './reset';
 export { SetupPage } from './setup';

@@ -654,11 +654,6 @@ export class HttpVaultClient {
     return this.authed('POST', '/api/v1/library/purge', token);
   }
 
-  /** DELETE /library (keys lost): no credential, only the live setup code and the word DELETE. */
-  async deleteLibrary(body: { setupCode?: unknown; confirm?: unknown }): Promise<ClientResponse> {
-    return this.call({ method: 'DELETE', path: '/api/v1/library', json: body });
-  }
-
   /**
    * POST /uploads: begins a chunked upload (spec §7). The body is sent as
    * given, so a test can send any shape; the Mac sends `{ meetingId, kind,

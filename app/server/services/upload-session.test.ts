@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createHarness, type Harness } from '../test-support/harness';
 import { getBlob } from './blobs';
-import { loadResetEpoch, RESET_EPOCH_KEY, resetLibrary } from './library';
 import {
   createUploadSessions,
   DEFAULT_PART_SIZE,
@@ -17,7 +16,6 @@ import {
   UPLOAD_TTL_MS,
   type UploadSessions,
 } from './upload-session';
-import { currentEpoch, initEpoch, VaultResetError, withVaultReset } from './vault-gate';
 
 vi.mock('../logger');
 
@@ -54,7 +52,6 @@ async function begin(bytes: Buffer, opts: { scope?: string; partSize?: number } 
     size: bytes.length,
     partSize: opts.partSize ?? MIN_PART_SIZE,
     ifMatch: null,
-    epoch: currentEpoch(),
   });
 }
 
@@ -74,7 +71,6 @@ describe('begin', () => {
       sha256: sha(bytes),
       size: bytes.length,
       ifMatch: null,
-      epoch: currentEpoch(),
     });
     expect(res).toEqual({
       uploadId: expect.stringMatching(/^[A-Za-z0-9]{21}$/),
@@ -97,7 +93,6 @@ describe('begin', () => {
       kind: 'audio-mic',
       sha256: sha(bytes),
       ifMatch: null,
-      epoch: currentEpoch(),
     };
     await expect(uploads.begin({ ...base, size: 2 ** 31 })).rejects.toBeInstanceOf(
       InvalidUploadError
@@ -106,24 +101,6 @@ describe('begin', () => {
     await expect(uploads.begin({ ...base, size: 100, sha256: 'ABC' })).rejects.toBeInstanceOf(
       InvalidUploadError
     );
-    expect(await h.prisma.upload.count()).toBe(0);
-  });
-
-  it('refuses a request authenticated before a reset', async () => {
-    const stale = currentEpoch();
-    await withVaultReset(async () => undefined);
-    const bytes = sealedBytes(100);
-    await expect(
-      uploads.begin({
-        deviceId: 'dev-a',
-        scope: meeting(),
-        kind: 'audio-mic',
-        sha256: sha(bytes),
-        size: bytes.length,
-        ifMatch: null,
-        epoch: stale,
-      })
-    ).rejects.toBeInstanceOf(VaultResetError);
     expect(await h.prisma.upload.count()).toBe(0);
   });
 });
@@ -209,7 +186,6 @@ describe('complete', () => {
       size: bytes.length,
       partSize: MiB,
       ifMatch: null,
-      epoch: currentEpoch(),
     });
     await write(uploadId, 0, part(bytes, 0));
     await write(uploadId, 1, part(bytes, 1));
@@ -247,22 +223,8 @@ describe('complete', () => {
     });
   });
 
-  it('a session begun before a reset can neither take a part nor complete after it', async () => {
-    const bytes = sealedBytes(MiB + 10);
-    const scope = meeting();
-    const { uploadId } = await begin(bytes, { scope });
-    await write(uploadId, 0, part(bytes, 0));
-    await withVaultReset(async () => undefined); // the epoch moves; the row survives here
-
-    await expect(write(uploadId, 1, part(bytes, 1))).rejects.toBeInstanceOf(VaultResetError);
-    await expect(uploads.complete(uploadId)).rejects.toBeInstanceOf(VaultResetError);
-    expect(await getBlob(h, scope, 'audio-mic')).toBeNull();
-  });
-
-  /** What index.ts does at boot: a fresh gate from the persisted epoch, fresh sessions. */
+  /** What index.ts does at boot: fresh sessions over the same database and disk. */
   async function restart(): Promise<UploadSessions> {
-    initEpoch(0); // a new process starts from nothing in memory...
-    initEpoch(await loadResetEpoch(h.prisma)); // ...and reads the stored epoch
     return createUploadSessions({
       prisma: h.prisma,
       dataDir: h.dataDir,
@@ -271,50 +233,15 @@ describe('complete', () => {
     });
   }
 
-  it('a session begun at epoch N survives a restart and can still complete', async () => {
-    // Two earlier resets: the stored epoch is 2, not the 0 a new process starts from.
-    await resetLibrary(h.prisma, h.blobStore, h.jwtSecret);
-    await resetLibrary(h.prisma, h.blobStore, h.jwtSecret);
-    expect(currentEpoch()).toBe(2);
+  it('a session survives a restart and can still complete', async () => {
     const bytes = sealedBytes(100);
     const scope = meeting();
     const { uploadId } = await begin(bytes, { scope });
     await write(uploadId, 0, bytes);
 
     const restarted = await restart();
-    expect(currentEpoch()).toBe(2);
     expect((await restarted.complete(uploadId)).ok).toBe(true);
     expect((await getBlob(h, scope, 'audio-mic'))?.sha256).toBe(sha(bytes));
-  });
-
-  it('a reset persists the advanced epoch; a session from before it is refused after a restart', async () => {
-    const bytes = sealedBytes(MiB + 10);
-    const scope = meeting();
-    const { uploadId } = await begin(bytes, { scope });
-    await write(uploadId, 0, part(bytes, 0));
-    const before = await loadResetEpoch(h.prisma);
-
-    // A reset whose wipe this session's row escaped (the gate's own epoch
-    // check is what must catch it), persisted like the real one.
-    await withVaultReset(
-      async () => undefined,
-      async (next) => {
-        expect(currentEpoch()).toBe(before); // stored first, memory after
-        await h.prisma.setting.upsert({
-          where: { key: RESET_EPOCH_KEY },
-          create: { key: RESET_EPOCH_KEY, value: String(next) },
-          update: { value: String(next) },
-        });
-      }
-    );
-    expect(await loadResetEpoch(h.prisma)).toBe(before + 1);
-
-    const restarted = await restart();
-    await expect(
-      restarted.writePart(uploadId, 1, Readable.from([part(bytes, 1)]))
-    ).rejects.toBeInstanceOf(VaultResetError);
-    await expect(restarted.complete(uploadId)).rejects.toBeInstanceOf(VaultResetError);
-    expect(await getBlob(h, scope, 'audio-mic')).toBeNull();
   });
 });
 
@@ -336,10 +263,10 @@ describe('abort and expire', () => {
     h.now.value += UPLOAD_TTL_MS - 1000;
     const fresh = await begin(bytes);
     await write(fresh.uploadId, 0, bytes);
-    fs.mkdirSync(uploadDir('strayFromAResetLibrary'), { recursive: true });
+    fs.mkdirSync(uploadDir('strayWithNoRow'), { recursive: true });
 
     expect(await uploads.expire(h.now.value)).toBe(0);
-    expect(fs.existsSync(uploadDir('strayFromAResetLibrary'))).toBe(false);
+    expect(fs.existsSync(uploadDir('strayWithNoRow'))).toBe(false);
     expect(fs.existsSync(uploadDir(old.uploadId))).toBe(true);
 
     h.now.value += 1000;

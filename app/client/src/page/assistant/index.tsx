@@ -4,7 +4,14 @@ import { useToast } from '@korzun/design/toast';
 import { useCallback, useState } from 'react';
 import { useParams } from 'react-router';
 
-import { AssistantCard, CallRow, ListEnd, RevokeAssistantModal, UnlockCard } from '~/component';
+import {
+  AssistantCard,
+  CallRow,
+  ListEnd,
+  RevokeAssistantModal,
+  UnreachableState,
+  LoadingState,
+} from '~/component';
 import { RenameAssistantModal, RevokedInfoModal } from '~/control';
 import { useLoaded } from '~/hook/use-loaded';
 import { usePagedList, type ListPage } from '~/hook/use-paged-list';
@@ -17,7 +24,6 @@ import {
 } from '~/lib/activity';
 import { revokeGrant } from '~/lib/dashboard';
 import type { UnlockedLibrary } from '~/lib/library-unlock';
-import { recallSecretKey } from '~/lib/secret-key-store';
 import { bySession, sessionHeading } from '~/lib/sessions';
 import { useLibraryKey } from '~/provider/library-key';
 import { path } from '~/router';
@@ -164,14 +170,8 @@ export const AssistantPage = () => {
             now={assistants.loadedAt}
             onRevokedInfo={() => setExplaining(true)}
           />
-          {state.status === 'checking' && (
-            <Space justify="center">
-              <Spinner />
-            </Space>
-          )}
-          {state.status === 'locked' && (
-            <UnlockCard remembered={recallSecretKey()} reason={state.reason} />
-          )}
+          {state.status === 'checking' && <LoadingState />}
+          {state.status === 'unreachable' && <UnreachableState />}
           {state.status === 'unlocked' && <CallLog library={state.library} clientId={clientId} />}
         </>
       )}

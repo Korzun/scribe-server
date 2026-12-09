@@ -2,7 +2,7 @@ import { EmptyState, Heading, Page, Space } from '@korzun/design/component';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
-import { LoadingState, MeetingRow, MeetingSearchBar, UnlockCard } from '~/component';
+import { LoadingState, MeetingRow, MeetingSearchBar, UnreachableState } from '~/component';
 import { orderedTags, STARTER_TAG_LIST, type TagListFile } from '~/lib/artifacts';
 import { loadMeetingJobs, reprocessState, type Job, type ReprocessState } from '~/lib/dashboard';
 import { loadMeetingList, loadTagList, type MeetingListEntry } from '~/lib/library';
@@ -15,7 +15,6 @@ import {
   isFiltering,
   type MeetingFilter,
 } from '~/lib/meeting-search';
-import { recallSecretKey } from '~/lib/secret-key-store';
 import { useLibraryKey } from '~/provider/library-key';
 import { path } from '~/router';
 
@@ -178,9 +177,7 @@ export const MeetingsPage = () => {
       bottomNav
     >
       {state.status === 'checking' && <LoadingState />}
-      {state.status === 'locked' && (
-        <UnlockCard remembered={recallSecretKey()} reason={state.reason} />
-      )}
+      {state.status === 'unreachable' && <UnreachableState />}
       {state.status === 'unlocked' && <MeetingList loaded={loaded} filter={filter} />}
     </Page>
   );

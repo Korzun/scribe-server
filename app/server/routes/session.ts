@@ -9,7 +9,6 @@ import { createIpRateLimit } from '../middleware/rate-limit';
 import {
   continueBrowserSession,
   createBrowserSession,
-  deleteUnlockBundle,
   endBrowserSession,
   putUnlockBundle,
   sweepBrowserSessions,
@@ -27,7 +26,6 @@ import {
   revokeRefreshToken,
   type JwtSecret,
 } from '../services/token';
-import { currentEpoch, withVaultWriter } from '../services/vault-gate';
 import type { AppConfig } from '../types';
 import { base64Bytes } from '../utils/base64-schema';
 
@@ -92,23 +90,17 @@ export function createSessionRouter({
   const secure = config.publicUrl?.startsWith('https') === true;
 
   /**
-   * Signs the access token and stores the refresh token under the vault gate,
-   * for the `epoch` the request started in: a keys-lost reset that landed
-   * while the credential was being checked refuses this (401) rather than
-   * minting a session, under the rotated secret, for the library after it.
+   * Starts or continues the browser session, signs the access token and
+   * stores the refresh token. False when the session could not continue.
    */
   async function issueTokens(
     res: Response,
-    epoch: number,
-    session: () => Promise<string>
-  ): Promise<void> {
-    const { accessToken, refreshToken } = await withVaultWriter(epoch, async () => {
-      const sid = await session();
-      return {
-        accessToken: signAccessToken(jwtSecret.current(), { owner: true, sid }, now() / 1000),
-        refreshToken: await createRefreshToken(prisma, now(), sid),
-      };
-    });
+    session: () => Promise<string | null>
+  ): Promise<boolean> {
+    const sid = await session();
+    if (sid === null) return false;
+    const accessToken = signAccessToken(jwtSecret.current(), { owner: true, sid }, now() / 1000);
+    const refreshToken = await createRefreshToken(prisma, now(), sid);
     res.cookie(REFRESH_COOKIE, refreshToken, {
       httpOnly: true,
       sameSite: 'strict',
@@ -117,6 +109,7 @@ export function createSessionRouter({
       maxAge: REFRESH_TOKEN_TTL_MS,
     });
     res.json({ accessToken });
+    return true;
   }
 
   function clearRefreshCookie(res: Response): void {
@@ -125,7 +118,6 @@ export function createSessionRouter({
 
   router.post('/session', loginLimit, async (req, res, next) => {
     try {
-      const epoch = currentEpoch();
       const parsed = loginBody.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: 'Invalid request' });
@@ -148,7 +140,7 @@ export function createSessionRouter({
         log.info('Owner signed in');
         await deleteExpired(prisma, now());
         await sweepBrowserSessions(prisma, now());
-        await issueTokens(res, epoch, () => createBrowserSession(prisma, now()));
+        await issueTokens(res, () => createBrowserSession(prisma, now()));
       } finally {
         loginGuard.finish(attempt, ok, now());
       }
@@ -159,7 +151,6 @@ export function createSessionRouter({
 
   router.post('/session/refresh', async (req, res, next) => {
     try {
-      const epoch = currentEpoch();
       const raw = (req.cookies as Record<string, string> | undefined)?.[REFRESH_COOKIE];
       const reject = (): void => {
         clearRefreshCookie(res);
@@ -175,9 +166,15 @@ export function createSessionRouter({
         reject();
         return;
       }
-      await issueTokens(res, epoch, () =>
+      // A refresh never starts a session: one that went idle (or never was)
+      // ends here, signed out and locked together.
+      const continued = await issueTokens(res, () =>
         continueBrowserSession(prisma, consumed.sessionId, now())
       );
+      if (!continued) {
+        log.info('Refresh refused: the browser session ended');
+        reject();
+      }
     } catch (err) {
       next(err);
     }
@@ -202,11 +199,11 @@ export function createSessionRouter({
   });
 
   // The unlock bundle (web library design §1). A browser session's own access
-  // token only: a device token, or a token from before sessions, has no
-  // browser to unlock.
+  // token only: a device token has no browser to unlock. Locking is signing
+  // out (POST /session/logout); there is no lock of its own.
   const auth = ownerAuth({ prisma, jwtSecret, now });
   const sessionOf = (owner: Express.Request['owner']): string | null =>
-    owner?.via === 'session' && owner.sessionId !== undefined ? owner.sessionId : null;
+    owner?.via === 'session' ? owner.sessionId : null;
 
   router.put('/session/unlock', auth, async (req, res, next) => {
     try {
@@ -244,16 +241,6 @@ export function createSessionRouter({
       }
       res.set('Cache-Control', 'no-store');
       res.json({ bundle: Buffer.from(bundle).toString('base64') });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.delete('/session/unlock', auth, async (req, res, next) => {
-    try {
-      const sessionId = sessionOf(req.owner);
-      if (sessionId !== null) await deleteUnlockBundle(prisma, sessionId);
-      res.status(204).end();
     } catch (err) {
       next(err);
     }

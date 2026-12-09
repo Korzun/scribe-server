@@ -10,7 +10,6 @@ import { logger } from '../logger';
 import { acquireCheck, beginAttempt, type LoginGuard } from '../middleware/login-guard';
 import { ownerAuth } from '../middleware/owner-auth';
 import { createIpRateLimit } from '../middleware/rate-limit';
-import type { BlobStore } from '../services/blob-store';
 import type { GarbageCollector } from '../services/gc';
 import {
   changePassword,
@@ -20,7 +19,6 @@ import {
   LibraryExistsError,
   libraryStorage,
   replaceRecoveryCodes,
-  resetLibrary,
 } from '../services/library';
 import type { JwtSecret } from '../services/token';
 import type { AppConfig } from '../types';
@@ -32,7 +30,6 @@ export type LibraryRouterDeps = {
   prisma: PrismaClient;
   jwtSecret: JwtSecret;
   config: AppConfig;
-  blobStore: BlobStore;
   gc: GarbageCollector;
   loginGuard: LoginGuard;
   now: () => number;
@@ -75,11 +72,6 @@ const createLibraryBody = z.object({
   device: z.object({ name: z.string().trim().min(1).max(100) }).optional(),
 });
 
-const deleteLibraryBody = z.object({
-  setupCode: z.string().max(256),
-  confirm: z.literal('DELETE'),
-});
-
 /**
  * Compares the presented setup code to the configured one in constant time
  * (spec §4). `timingSafeEqual` needs equal lengths, and a length mismatch is
@@ -94,14 +86,13 @@ function setupCodeMatches(presented: string, expected: string): boolean {
 
 /**
  * The shortest setup code the vault honours. The code is all that stands
- * between anyone who can reach the vault's address and creating the library
- * or wiping it (the keys-lost reset), so a short one is treated as unset.
+ * between anyone who can reach the vault's address and creating the library,
+ * so a short one is treated as unset.
  */
 export const MIN_SETUP_CODE_LENGTH = 12;
 
 /**
- * The live setup code check shared by library creation and the keys-lost
- * reset (spec §4, §9): `SETUP_CODE` from the environment, else options.json
+ * The live setup code check for library creation (spec §4): `SETUP_CODE` from the environment, else options.json
  * read at the moment of the request, never cached. A configured code shorter than `MIN_SETUP_CODE_LENGTH`
  * characters counts as unset, and says so in the log (never the code itself).
  * `null` when it passes; otherwise the 403 body to send.
@@ -120,13 +111,14 @@ function checkSetupCode(dataDir: string, presented: string): { error: string } |
 }
 
 /**
- * The library routes (spec §4, §9). Creation, the salts and the keys-lost
- * reset are unauthenticated by nature (the app has no credential until it has
- * created or joined a library, and the reset is for an owner who has lost
- * theirs), so each sits behind a per-IP rate limit. Creation and the reset
- * also sit behind the login guard: a client with five wrong setup codes in
+ * The library routes (spec §4, §9). Creation and the salts are
+ * unauthenticated by nature (the app has no credential until it has created
+ * or joined a library), so each sits behind a per-IP rate limit. Creation
+ * also sits behind the login guard: a client with five wrong setup codes in
  * 15 minutes is locked out for 15 minutes, and 50 wrong codes in an hour from
- * anywhere lock both routes for everyone. The password change and the
+ * anywhere lock it for everyone. There is no route that deletes the library:
+ * an owner who has lost the Secret Key starts over by deleting the vault's
+ * data on the host (README, "Recovery"). The password change and the
  * recovery-code replacement, which verify the owner's auth key, take a check
  * slot from the guard's cap so argon2 verifies cannot pile up.
  *
@@ -137,7 +129,6 @@ export function createLibraryRouter({
   prisma,
   jwtSecret,
   config,
-  blobStore,
   gc,
   loginGuard,
   now,
@@ -156,15 +147,6 @@ export function createLibraryRouter({
     trustProxyHops: config.trustProxyHops,
     now,
   });
-  // Tighter than creation: the reset is destructive, and an owner needs it
-  // once in a vault's life.
-  const resetLimit = createIpRateLimit({
-    max: 5,
-    windowMs: 60 * 60_000,
-    trustProxyHops: config.trustProxyHops,
-    now,
-  });
-
   // The app needs the salts before it can derive anything, so they are served
   // without auth. They are not secret: they only make precomputation useless.
   router.get('/library/salts', saltsLimit, async (_req, res, next) => {
@@ -236,45 +218,6 @@ export function createLibraryRouter({
           }
           throw err;
         }
-      } finally {
-        loginGuard.finish(attempt, ok, now());
-      }
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  // Spec §9, "Lost the Secret Key": nothing the vault's cryptography knows
-  // can authorise this, because the owner has lost it, so it is authorised by
-  // the one thing outside it: the live setup code, plus the word DELETE. The
-  // body shape (including `confirm`) is checked first, then the code, and
-  // only then is anything touched.
-  router.delete('/library', resetLimit, async (req, res, next) => {
-    try {
-      const parsed = deleteLibraryBody.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({ error: 'Invalid request' });
-        return;
-      }
-      const attempt = beginAttempt(loginGuard, req, res, 'setupCode', config.trustProxyHops, now());
-      if (attempt === null) return;
-      let ok = false;
-      try {
-        const refused = checkSetupCode(config.dataDir, parsed.data.setupCode);
-        if (refused !== null) {
-          log.warn(`Library deletion refused: ${refused.error}`);
-          res.status(403).json(refused);
-          return;
-        }
-        ok = true;
-        // The wipe, the secret rotation and the file removal, in that order
-        // (see resetLibrary). A failed rotation is a 500: the library is gone,
-        // but browser sessions of it may not be, so this is not a success.
-        if ((await resetLibrary(prisma, blobStore, jwtSecret)) === 'rotation_failed') {
-          res.status(500).json({ error: 'Internal server error' });
-          return;
-        }
-        res.status(204).end();
       } finally {
         loginGuard.finish(attempt, ok, now());
       }

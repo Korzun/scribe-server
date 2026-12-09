@@ -4,7 +4,7 @@ import { useToast } from '@korzun/design/toast';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 
-import { DeviceCard, DeviceEntryRow, ListEnd, UnlockCard } from '~/component';
+import { DeviceCard, DeviceEntryRow, ListEnd, UnreachableState, LoadingState } from '~/component';
 import { RenameDeviceModal, RevokedInfoModal } from '~/control';
 import { useLoaded } from '~/hook/use-loaded';
 import { usePagedList, type ListPage } from '~/hook/use-paged-list';
@@ -17,7 +17,6 @@ import {
 } from '~/lib/device-activity';
 import { loadMeetingTitles } from '~/lib/library';
 import type { UnlockedLibrary } from '~/lib/library-unlock';
-import { recallSecretKey } from '~/lib/secret-key-store';
 import { bySession, sessionHeading } from '~/lib/sessions';
 import { useLibraryKey } from '~/provider/library-key';
 import { path } from '~/router';
@@ -193,14 +192,8 @@ export const DevicePage = () => {
             now={devices.loadedAt}
             onRevokedInfo={() => setExplaining(true)}
           />
-          {state.status === 'checking' && (
-            <Space justify="center">
-              <Spinner />
-            </Space>
-          )}
-          {state.status === 'locked' && (
-            <UnlockCard remembered={recallSecretKey()} reason={state.reason} />
-          )}
+          {state.status === 'checking' && <LoadingState />}
+          {state.status === 'unreachable' && <UnreachableState />}
           {state.status === 'unlocked' && <ActivityLog library={state.library} deviceId={id} />}
         </>
       )}

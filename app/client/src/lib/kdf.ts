@@ -37,7 +37,12 @@ const encoder = new TextEncoder();
 export const passwordBytes = (password: string): Uint8Array =>
   encoder.encode(password.normalize('NFC'));
 
-export type DeriveInput = { secret: Uint8Array; secretKey: Uint8Array; salt: Uint8Array };
+/** `secretKey` is the typed bytes, or the non-extractable HKDF key this browser remembers. */
+export type DeriveInput = {
+  secret: Uint8Array;
+  secretKey: Uint8Array | CryptoKey;
+  salt: Uint8Array;
+};
 
 /** WebCrypto's BufferSource typing wants an ArrayBuffer-backed view. */
 const buf = (bytes: Uint8Array): Uint8Array<ArrayBuffer> => Uint8Array.from(bytes);
@@ -52,8 +57,15 @@ async function pbkdf2(secret: Uint8Array, salt: Uint8Array): Promise<Uint8Array>
   return new Uint8Array(bits);
 }
 
-async function hkdf(ikm: Uint8Array, salt: Uint8Array, info: string): Promise<Uint8Array> {
-  const base = await crypto.subtle.importKey('raw', buf(ikm), 'HKDF', false, ['deriveBits']);
+async function hkdf(
+  ikm: Uint8Array | CryptoKey,
+  salt: Uint8Array,
+  info: string
+): Promise<Uint8Array> {
+  const base =
+    ikm instanceof Uint8Array
+      ? await crypto.subtle.importKey('raw', buf(ikm), 'HKDF', false, ['deriveBits'])
+      : ikm;
   const bits = await crypto.subtle.deriveBits(
     { name: 'HKDF', hash: 'SHA-256', salt: buf(salt), info: encoder.encode(info) },
     base,

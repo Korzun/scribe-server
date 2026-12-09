@@ -163,8 +163,7 @@ model Change {
 // One resumable chunked upload (spec §7): audio is bigger than the 100 MB a
 // typical HTTPS tunnel lets through in one request, so a Mac declares the blob's
 // size and SHA-256 here, sends it in parts to `<dataDir>/uploads/<id>/<n>`,
-// and completes. `ifMatch` is the precondition the Mac chose at the start;
-// `epoch` is the keys-lost reset epoch it began in (services/vault-gate.ts).
+// and completes. `ifMatch` is the precondition the Mac chose at the start.
 // A completed session keeps its row (with `completedAt`) until it expires.
 model Upload {
   id             String @id
@@ -175,7 +174,6 @@ model Upload {
   declaredSize   Int    @map("declared_size")
   partSize       Int    @map("part_size")
   ifMatch        Int?   @map("if_match")
-  epoch          Int
   createdAt      Float  @map("created_at")
   expiresAt      Float  @map("expires_at")
   completedAt    Float? @map("completed_at")

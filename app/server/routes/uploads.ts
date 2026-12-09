@@ -93,7 +93,6 @@ export function createUploadsRouter({ prisma, uploads, now }: UploadsRouterDeps)
         size: parsed.data.size,
         partSize: parsed.data.partSize,
         ifMatch: parsed.data.ifMatch,
-        epoch: req.vaultEpoch!,
       });
       res.status(201).json(begun);
     } catch (err) {

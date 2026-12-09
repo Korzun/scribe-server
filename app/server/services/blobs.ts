@@ -8,7 +8,6 @@ import { MEETING_KINDS } from './blob-kinds';
 import { HashMismatchError, type BlobStore } from './blob-store';
 import { appendChange } from './change-log';
 import { withKeyLock, withKeyLocks } from './keyed-lock';
-import { withVaultWriter } from './vault-gate';
 
 const log = logger('Blobs');
 
@@ -31,8 +30,6 @@ export type PutBlobInput = {
   ifMatch: number | null;
   /** The writing device, or `null` for a browser session. */
   deviceId: string | null;
-  /** The request's reset epoch (`req.vaultEpoch`); a stale one is refused. Omitted by internal callers. */
-  epoch?: number;
 } & ({ bytes: Buffer; stream?: undefined } | { stream: Readable; bytes?: undefined });
 
 export type PutResult =
@@ -80,11 +77,7 @@ export const DELETE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
  * nothing. For a stream the recorded size is what was actually received.
  */
 export function putBlob(deps: BlobsDeps, input: PutBlobInput): Promise<PutResult> {
-  // The vault gate first (a keys-lost reset waits for this whole write, or
-  // this write is refused after it), then the kind lock. See vault-gate.ts.
-  return withVaultWriter(input.epoch, () =>
-    withKeyLock(kindKey(input.scope, input.kind), () => putUnderLock(deps, input))
-  );
+  return withKeyLock(kindKey(input.scope, input.kind), () => putUnderLock(deps, input));
 }
 
 /**
@@ -214,37 +207,34 @@ export type TombstoneOutcome = 'deleted' | 'already' | 'not_found';
 export function tombstoneMeeting(
   deps: BlobsDeps,
   meetingId: string,
-  deviceId: string | null,
-  epoch?: number
+  deviceId: string | null
 ): Promise<TombstoneOutcome> {
   const { prisma, now } = deps;
   const keys = MEETING_KINDS.map((kind) => kindKey(meetingId, kind));
-  return withVaultWriter(epoch, () =>
-    withKeyLocks(keys, async (): Promise<TombstoneOutcome> => {
-      const meeting = await prisma.meeting.findUnique({ where: { id: meetingId } });
-      if (meeting === null) return 'not_found';
-      if (meeting.deletedAt !== null) return 'already';
-      const at = now();
-      await prisma.$transaction([
-        prisma.meeting.update({
-          where: { id: meetingId },
-          data: { deletedAt: at, purgeAfter: at + DELETE_GRACE_MS },
-        }),
-        appendChange(prisma, {
-          meetingId,
-          kind: 'meeting',
-          revision: 0,
-          sha256: null,
-          size: null,
-          deleted: true,
-          deviceId,
-          at,
-        }),
-      ]);
-      log.info(`Meeting deleted: ${meetingId}`);
-      return 'deleted';
-    })
-  );
+  return withKeyLocks(keys, async (): Promise<TombstoneOutcome> => {
+    const meeting = await prisma.meeting.findUnique({ where: { id: meetingId } });
+    if (meeting === null) return 'not_found';
+    if (meeting.deletedAt !== null) return 'already';
+    const at = now();
+    await prisma.$transaction([
+      prisma.meeting.update({
+        where: { id: meetingId },
+        data: { deletedAt: at, purgeAfter: at + DELETE_GRACE_MS },
+      }),
+      appendChange(prisma, {
+        meetingId,
+        kind: 'meeting',
+        revision: 0,
+        sha256: null,
+        size: null,
+        deleted: true,
+        deviceId,
+        at,
+      }),
+    ]);
+    log.info(`Meeting deleted: ${meetingId}`);
+    return 'deleted';
+  });
 }
 
 /**
@@ -258,32 +248,29 @@ export function deleteBlob(
   deps: BlobsDeps,
   scope: string,
   kind: string,
-  deviceId: string | null,
-  epoch?: number
+  deviceId: string | null
 ): Promise<number | null> {
   const { prisma, now } = deps;
-  return withVaultWriter(epoch, () =>
-    withKeyLock(kindKey(scope, kind), async () => {
-      const current = await prisma.blob.findUnique({ where: { scope_kind: { scope, kind } } });
-      if (current === null) return null;
-      await prisma.$transaction([
-        prisma.blob.delete({ where: { scope_kind: { scope, kind } } }),
-        appendChange(prisma, {
-          meetingId: scope === LIBRARY_SCOPE ? null : scope,
-          kind,
-          revision: current.revision,
-          sha256: null,
-          size: null,
-          deleted: true,
-          deviceId,
-          at: now(),
-        }),
-      ]);
-      await releaseBlobFile(deps, current.sha256);
-      log.info(`Blob deleted: ${scope}/${kind} at revision ${current.revision}`);
-      return current.revision;
-    })
-  );
+  return withKeyLock(kindKey(scope, kind), async () => {
+    const current = await prisma.blob.findUnique({ where: { scope_kind: { scope, kind } } });
+    if (current === null) return null;
+    await prisma.$transaction([
+      prisma.blob.delete({ where: { scope_kind: { scope, kind } } }),
+      appendChange(prisma, {
+        meetingId: scope === LIBRARY_SCOPE ? null : scope,
+        kind,
+        revision: current.revision,
+        sha256: null,
+        size: null,
+        deleted: true,
+        deviceId,
+        at: now(),
+      }),
+    ]);
+    await releaseBlobFile(deps, current.sha256);
+    log.info(`Blob deleted: ${scope}/${kind} at revision ${current.revision}`);
+    return current.revision;
+  });
 }
 
 /**

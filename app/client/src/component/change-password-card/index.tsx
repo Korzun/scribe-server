@@ -12,7 +12,7 @@ import { path } from '~/router';
 
 export type ChangePasswordCardProps = {
   /** The Secret Key this browser remembers; null asks for it in the form. */
-  remembered: string | null;
+  remembered: CryptoKey | null;
 };
 
 export const MISMATCH = "The new passwords don't match";

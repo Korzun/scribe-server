@@ -1,7 +1,6 @@
-import { guarded, unlock } from './account';
+import { guarded, readSecretKey, unlock, type SecretKeyInput } from './account';
 import { api, type ApiResult } from './api';
 import { toBase64 } from './bytes';
-import { formatSecretKey, parseSecretKey } from './codes';
 import { deriveTokenKek, hashTokenSecret, toBase64Url } from './kdf';
 import { seal, tokenWrapAad } from './seal';
 
@@ -91,9 +90,9 @@ export async function approveConnection({
 }: {
   request: ConsentRequest;
   password: string;
-  secretKey: string;
-}): Promise<ApiResult<Decision & { secretKey: string }>> {
-  const secretKey = parseSecretKey(secretKeyText);
+  secretKey: SecretKeyInput;
+}): Promise<ApiResult<Decision>> {
+  const secretKey = readSecretKey(secretKeyText);
   if (secretKey === null) return INVALID_SECRET_KEY;
   return guarded(async () => {
     const unlocked = await unlock(password, secretKey);
@@ -118,7 +117,7 @@ export async function approveConnection({
     return {
       ok: true,
       status: result.status,
-      body: { redirectUrl: url.href, secretKey: formatSecretKey(secretKey) },
+      body: { redirectUrl: url.href },
     };
   });
 }

@@ -94,29 +94,14 @@ afterEach(() => vi.unstubAllGlobals());
 const unlocked = { state: { status: 'unlocked' as const, library } };
 
 describe('MeetingsPage', () => {
-  it('locked: asks for the password and unlocks with it', async () => {
-    const unlock = vi.fn(async () => ({ ok: true as const, status: 200, body: undefined }));
-    localStorage.setItem('scribe:secret-key', 'A1-47WLY-GO5EU-PFZUO-QS7V6-NLY4ZY');
-    renderWithProviders(<MeetingsPage />, { libraryKey: { unlock } });
-    expect(screen.getByText('Meetings are locked')).toBeInTheDocument();
-    expect(screen.getByText('Unlock meetings in this browser to read them.')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Secret Key')).not.toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText('Password'), 'pw');
-    await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
-    expect(unlock).toHaveBeenCalledWith('pw', expect.any(Uint8Array));
-    localStorage.clear();
-  });
-
-  it('says why it is locked', () => {
-    renderWithProviders(<MeetingsPage />, {
-      libraryKey: { state: { status: 'locked', reason: 'idle' } },
-    });
-    expect(screen.getByText('Locked after an hour without activity.')).toBeInTheDocument();
-  });
-
-  it('locked with no Secret Key remembered: asks for it too', () => {
+  it('while the key is being fetched, shows the loading state', () => {
     renderWithProviders(<MeetingsPage />);
-    expect(screen.getByLabelText('Secret Key')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+  });
+
+  it('with the vault unreachable, says so', () => {
+    renderWithProviders(<MeetingsPage />, { libraryKey: { state: { status: 'unreachable' } } });
+    expect(screen.getByText("Couldn't reach the vault")).toBeInTheDocument();
   });
 
   it('unlocked: newest first, grouped, each row a link to its meeting', async () => {

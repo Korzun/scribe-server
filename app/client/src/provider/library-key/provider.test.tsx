@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { useEffect } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toBase64 } from '../../lib/bytes';
@@ -9,13 +9,15 @@ import { makeJwt } from '../../lib/test-jwt';
 import { setToken } from '../../lib/token';
 import { Context as AuthContext, type AuthContext as AuthState } from '../auth/context';
 import { useLibraryKey } from './hook';
-import { IDLE_LOCK_MS, LAST_ACTIVITY_KEY, LibraryKeyProvider, LOCK_REASON_KEY } from './provider';
+import { LAST_ACTIVITY_KEY, LibraryKeyProvider, SESSION_IDLE_MS, SIGNING_IN_KEY } from './provider';
 
 const LIBRARY_ID = 'lib-1';
 const kek = new Uint8Array(32).fill(4);
 const libraryKey = new Uint8Array(32).fill(9);
 let bundles: Map<string, string>;
 let activityReports: number;
+let unlockReads: number;
+let unlockStatus: number | null;
 let clock: number;
 
 const json = (status: number, body: unknown) =>
@@ -25,6 +27,9 @@ beforeEach(async () => {
   const passwordWrap = await seal(kek, libraryKey, keyWrapAad(LIBRARY_ID, 'password'));
   bundles = new Map();
   activityReports = 0;
+  unlockReads = 0;
+  unlockStatus = null;
+  signOuts = 0;
   clock = 1_800_000_000_000;
   setToken(makeJwt({ owner: true, sid: 's1', exp: Math.floor(Date.now() / 1000) + 900 }));
   vi.stubGlobal(
@@ -43,10 +48,8 @@ beforeEach(async () => {
           bundles.set('s1', (JSON.parse(init!.body as string) as { bundle: string }).bundle);
           return new Response(null, { status: 204 });
         }
-        if (method === 'DELETE') {
-          bundles.delete('s1');
-          return new Response(null, { status: 204 });
-        }
+        unlockReads += 1;
+        if (unlockStatus !== null) return json(unlockStatus, { error: 'Down' });
         const bundle = bundles.get('s1');
         return bundle === undefined ? json(404, { error: 'Locked' }) : json(200, { bundle });
       }
@@ -59,12 +62,30 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const auth = (signedIn: boolean): AuthState => ({
-  signedIn,
-  loading: false,
-  signIn: () => undefined,
-  signOut: async () => undefined,
-});
+const SESSION_TOKEN = makeJwt({ owner: true, sid: 's1', exp: Math.floor(Date.now() / 1000) + 900 });
+let signOuts: number;
+/** What the last sign-out asked for: the vault and the idle hour keep the owner's place. */
+let lastKeepPlace: boolean | undefined;
+
+/** A stand-in for AuthProvider: signing in and out flips `signedIn`, as the token would. */
+const FakeAuth = ({ initial, children }: { initial: boolean; children: ReactNode }) => {
+  const [signedIn, setSignedIn] = useState(initial);
+  // Stable, as AuthProvider's are.
+  const signIn = useCallback((token: string) => {
+    setToken(token);
+    setSignedIn(true);
+  }, []);
+  const signOut = useCallback(async (options?: { keepPlace?: boolean }) => {
+    signOuts += 1;
+    lastKeepPlace = options?.keepPlace;
+    setSignedIn(false);
+  }, []);
+  const value = useMemo<AuthState>(
+    () => ({ signedIn, loading: false, signIn, signOut, signedOutOnPurpose: false }),
+    [signedIn, signIn, signOut]
+  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+};
 
 // The latest context, for driving the provider from tests.
 const latest = {} as { current: ReturnType<typeof useLibraryKey> };
@@ -76,78 +97,109 @@ const Probe = () => {
   return <p>{ctx.state.status}</p>;
 };
 
-const renderProvider = (store = memoryDeviceKeyStore(), signedIn = true) => {
-  const ui = (signed: boolean) => (
-    <AuthContext.Provider value={auth(signed)}>
+const renderProvider = (store = memoryDeviceKeyStore(), signedIn = false) => {
+  render(
+    <FakeAuth initial={signedIn}>
       <LibraryKeyProvider store={store} now={() => clock}>
         <Probe />
       </LibraryKeyProvider>
-    </AuthContext.Provider>
+    </FakeAuth>
   );
-  const view = render(ui(signedIn));
-  return { store, setSignedIn: (s: boolean) => view.rerender(ui(s)) };
+  return store;
 };
 
-const unlocked = async () => {
-  const { store, setSignedIn } = renderProvider();
-  expect(await screen.findByText('locked')).toBeInTheDocument();
-  await act(() => latest.current.adoptKek(kek));
+/** Signed in through the provider, as the sign-in page does. */
+const signedIn = async () => {
+  const store = renderProvider();
+  let ok = false;
+  await act(async () => {
+    ok = await latest.current.signIn(SESSION_TOKEN, kek);
+  });
+  expect(ok).toBe(true);
   expect(screen.getByText('unlocked')).toBeInTheDocument();
-  return { store, setSignedIn };
+  return store;
+};
+
+/** The same browser opened again: a reload, or a new tab. */
+const reload = (store: ReturnType<typeof memoryDeviceKeyStore>) => {
+  cleanup();
+  renderProvider(store, true);
 };
 
 const becomeVisible = () => act(() => document.dispatchEvent(new Event('visibilitychange')));
 
-describe('LibraryKeyProvider', () => {
-  it('is locked in a browser with no device key', async () => {
-    renderProvider();
-    expect(await screen.findByText('locked')).toBeInTheDocument();
-  });
-
+describe('LibraryKeyProvider: signed in and unlocked are one state', () => {
   it('sign-in unlocks, and a reload resumes from the parked bundle', async () => {
-    const { store } = await unlocked();
+    const store = await signedIn();
     expect(
       latest.current.state.status === 'unlocked' &&
         Array.from(latest.current.state.library.libraryKey)
     ).toEqual(Array.from(libraryKey));
-    // A new tab: same browser (store), same session.
-    render(
-      <AuthContext.Provider value={auth(true)}>
-        <LibraryKeyProvider store={store} now={() => clock}>
-          <p>second</p>
-          <Probe />
-        </LibraryKeyProvider>
-      </AuthContext.Provider>
-    );
+    expect(bundles.size).toBe(1);
+    reload(store);
     await waitFor(() => expect(latest.current.state.status).toBe('unlocked'));
+    expect(signOuts).toBe(0);
   });
 
-  it('locks itself after an hour without input, dropping the device key and the bundle', async () => {
-    const { store } = await unlocked();
-    clock += IDLE_LOCK_MS - 1;
+  it('a sign-in that cannot unlock signs straight back out', async () => {
+    renderProvider();
+    let ok = true;
+    await act(async () => {
+      ok = await latest.current.signIn(SESSION_TOKEN, new Uint8Array(32).fill(1));
+    });
+    expect(ok).toBe(false);
+    expect(signOuts).toBe(1);
+    expect(lastKeepPlace).toBe(true);
+  });
+
+  it('a reload the vault refuses signs out', async () => {
+    const store = await signedIn();
+    bundles.clear();
+    reload(store);
+    await waitFor(() => expect(signOuts).toBe(1));
+    expect(store.current).toBeNull();
+  });
+
+  it('a reload after the idle hour signs out', async () => {
+    const store = await signedIn();
+    bundles.clear();
+    clock += SESSION_IDLE_MS;
+    reload(store);
+    await waitFor(() => expect(signOuts).toBe(1));
+  });
+
+  it('a browser signed in without a device key signs out', async () => {
+    renderProvider(memoryDeviceKeyStore(), true);
+    await waitFor(() => expect(signOuts).toBe(1));
+  });
+
+  it('an open tab signs itself out after an hour without input', async () => {
+    const store = await signedIn();
+    clock += SESSION_IDLE_MS - 1;
     await becomeVisible();
     expect(screen.getByText('unlocked')).toBeInTheDocument();
     clock += 1;
     await becomeVisible();
-    await waitFor(() => expect(screen.getByText('locked')).toBeInTheDocument());
-    await waitFor(() => expect(bundles.size).toBe(0));
+    await waitFor(() => expect(signOuts).toBe(1));
     expect(store.current).toBeNull();
+    expect(screen.queryByText('unlocked')).not.toBeInTheDocument();
   });
 
   it('input in any tab moves the idle hour', async () => {
-    await unlocked();
-    clock += IDLE_LOCK_MS - 60_000;
+    await signedIn();
+    clock += SESSION_IDLE_MS - 60_000;
     localStorage.setItem(LAST_ACTIVITY_KEY, String(clock)); // a sibling tab saw input
     clock += 120_000;
     await becomeVisible();
     expect(screen.getByText('unlocked')).toBeInTheDocument();
+    expect(signOuts).toBe(0);
   });
 
   it('reports input to the vault at most every five minutes', async () => {
-    await unlocked();
+    await signedIn();
     const press = () => act(() => window.dispatchEvent(new KeyboardEvent('keydown')));
     await press();
-    expect(activityReports).toBe(0); // unlocking just told the vault
+    expect(activityReports).toBe(0); // signing in just told the vault
     clock += 5 * 60_000;
     await press();
     await press();
@@ -155,106 +207,44 @@ describe('LibraryKeyProvider', () => {
     expect(Number(localStorage.getItem(LAST_ACTIVITY_KEY))).toBe(clock);
   });
 
-  it('a sign-in handover is not overruled by the resume its new session starts', async () => {
-    const { setSignedIn } = renderProvider(memoryDeviceKeyStore(), false);
-    expect(screen.getByText('locked')).toBeInTheDocument();
-    let handover!: Promise<void>;
-    act(() => {
-      handover = latest.current.adoptKek(kek);
-      setSignedIn(true);
-    });
-    await act(() => handover);
-    await waitFor(() => expect(screen.getByText('unlocked')).toBeInTheDocument());
+  it('an unreachable vault keeps the browser signed in and its key', async () => {
+    const store = await signedIn();
+    unlockStatus = 503;
+    reload(store);
+    await waitFor(() => expect(latest.current.state.status).toBe('unreachable'));
+    expect(signOuts).toBe(0);
+    expect(store.current).not.toBeNull();
   });
 
-  it('Lock drops the key here and tells the vault', async () => {
-    const { store } = await unlocked();
-    await act(() => latest.current.lock());
-    expect(screen.getByText('locked')).toBeInTheDocument();
-    expect(bundles.size).toBe(0);
-    expect(store.current).toBeNull();
+  it('a tab that sees another tab signing in waits rather than ask for a key not parked yet', async () => {
+    const store = await signedIn();
+    const before = unlockReads;
+    localStorage.setItem(SIGNING_IN_KEY, String(clock - 60_000 + 50));
+    reload(store);
+    expect(screen.getByText('checking')).toBeInTheDocument();
+    expect(unlockReads).toBe(before);
+    // After the grace it asks after all.
+    await waitFor(() => expect(latest.current.state.status).toBe('unlocked'));
+    expect(unlockReads).toBe(before + 1);
   });
+});
 
-  it('signing out reads as locked at once and deletes the device key', async () => {
-    const { store, setSignedIn } = await unlocked();
-    setSignedIn(false);
-    expect(screen.getByText('locked')).toBeInTheDocument();
-    await waitFor(() => expect(store.current).toBeNull());
-  });
-
-  it('the password unlock reports a wrong password and stays locked', async () => {
-    renderProvider();
-    expect(await screen.findByText('locked')).toBeInTheDocument();
-    // The salts route is missing from the fake vault: the unlock fails cleanly.
-    const result = await act(() => latest.current.unlock('wrong', new Uint8Array(26)));
-    expect(result.ok).toBe(false);
-    expect(screen.getByText('locked')).toBeInTheDocument();
-  });
-
-  describe('why it is locked', () => {
-    const reason = () =>
-      latest.current.state.status === 'locked' ? latest.current.state.reason : null;
-    const reload = (store: ReturnType<typeof memoryDeviceKeyStore>) =>
-      render(
-        <AuthContext.Provider value={auth(true)}>
-          <LibraryKeyProvider store={store} now={() => clock}>
-            <Probe />
-          </LibraryKeyProvider>
-        </AuthContext.Provider>
-      );
-
-    it('new: this browser has not unlocked under this sign-in', async () => {
-      renderProvider();
-      await screen.findByText('locked');
-      expect(reason()).toBe('new');
+describe('LibraryKeyProvider: a sign-in overtakes a sign-out in flight', () => {
+  it('a refused resume does not sign out the session a new sign-in just made', async () => {
+    let release!: () => void;
+    const slow = memoryDeviceKeyStore();
+    const del = slow.delete.bind(slow);
+    // Deleting the old device key stalls until the new sign-in has started.
+    slow.delete = () => new Promise<void>((resolve) => (release = () => void del().then(resolve)));
+    renderProvider(slow, true); // signed in, but this browser holds no key: refused
+    await waitFor(() => expect(release).toBeDefined());
+    let ok = false;
+    const signing = act(async () => {
+      ok = await latest.current.signIn(SESSION_TOKEN, kek);
     });
-
-    it('idle: after the idle hour, and still after a reload', async () => {
-      const { store } = await unlocked();
-      clock += IDLE_LOCK_MS;
-      await becomeVisible();
-      await waitFor(() => expect(reason()).toBe('idle'));
-      cleanup();
-      reload(store);
-      await waitFor(() => expect(reason()).toBe('idle'));
-    });
-
-    it('manual: Lock now, and still after a reload', async () => {
-      const { store } = await unlocked();
-      await act(() => latest.current.lock());
-      expect(reason()).toBe('manual');
-      cleanup();
-      reload(store);
-      await waitFor(() => expect(reason()).toBe('manual'));
-    });
-
-    it('ended: the vault refused the key while the browser was active', async () => {
-      const { store } = await unlocked();
-      bundles.clear();
-      cleanup();
-      reload(store);
-      await waitFor(() => expect(reason()).toBe('ended'));
-    });
-
-    it('idle: the vault refused the key after an hour without activity', async () => {
-      const { store } = await unlocked();
-      bundles.clear();
-      clock += IDLE_LOCK_MS;
-      cleanup();
-      reload(store);
-      await waitFor(() => expect(reason()).toBe('idle'));
-    });
-
-    it('is forgotten on unlocking and on signing out', async () => {
-      const { setSignedIn } = await unlocked();
-      await act(() => latest.current.lock());
-      expect(localStorage.getItem(LOCK_REASON_KEY)).toBe('manual');
-      await act(() => latest.current.adoptKek(kek));
-      expect(localStorage.getItem(LOCK_REASON_KEY)).toBeNull();
-      await act(() => latest.current.lock());
-      setSignedIn(false);
-      await waitFor(() => expect(reason()).toBe('new'));
-      expect(localStorage.getItem(LOCK_REASON_KEY)).toBeNull();
-    });
+    release();
+    await signing;
+    expect(ok).toBe(true);
+    expect(signOuts).toBe(0);
   });
 });

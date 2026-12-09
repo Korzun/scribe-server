@@ -107,7 +107,7 @@ export function createMeetingsRouter({
         return;
       }
       const deviceId = req.owner?.via === 'device' ? req.owner.deviceId : null;
-      const outcome = await tombstoneMeeting(deps, id, deviceId, req.vaultEpoch);
+      const outcome = await tombstoneMeeting(deps, id, deviceId);
       if (outcome === 'not_found') {
         res.status(404).json({ error: 'Not found' });
         return;

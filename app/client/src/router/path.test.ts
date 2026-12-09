@@ -7,6 +7,5 @@ describe('path', () => {
     expect(path.home()).toBe('/');
     expect(path.login()).toBe('/login');
     expect(path.recover()).toBe('/recover');
-    expect(path.reset()).toBe('/reset');
   });
 });
