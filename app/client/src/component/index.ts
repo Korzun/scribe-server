@@ -22,3 +22,4 @@ export { RevokeAssistantModal } from './revoke-assistant-modal';
 export { AssistantRow } from './assistant-row';
 export { UnreachableState } from './unreachable-state';
 export { ScribeLogo } from './scribe-logo';
+export { SignInBackground } from './sign-in-background';

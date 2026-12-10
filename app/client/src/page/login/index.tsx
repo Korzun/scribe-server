@@ -4,7 +4,7 @@ import { useToast } from '@korzun/design/toast';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { ScribeLogo } from '~/component';
+import { ScribeLogo, SignInBackground } from '~/component';
 import { useSubmit } from '~/hook/use-submit';
 import { api, serverMessage } from '~/lib/api';
 import { fromBase64, toBase64 } from '~/lib/bytes';
@@ -149,63 +149,65 @@ export const LoginPage = () => {
   if (!libraryExists || remembered === undefined) return null;
 
   return (
-    <Page type="form">
-      <ScribeLogo />
-      <Card>
-        <form onSubmit={submitAction}>
-          <Space direction="vertical" gap="xxl">
-            <Space direction="vertical" gap="md">
-              <TextInput
-                placeholder="Password"
-                name="password"
-                autoComplete="current-password"
-                onChange={setPassword}
-                password
-                value={password}
-              />
-              {remembered === null && (
-                <>
-                  <TextInput
-                    placeholder="Secret Key"
-                    name="secretKey"
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                    onChange={(next) => {
-                      setSecretKeyText(next);
-                      setKeyError(false);
-                    }}
-                    value={secretKeyText}
-                  />
-                  <ErrorMessage>{keyError && "That doesn't look like a Secret Key"}</ErrorMessage>
-                  {/* The box is sized in em, so the smaller text shrinks it too, to the fields' scale. */}
-                  <Text as="div" size="md">
-                    <Checkbox
-                      name="remember"
-                      label="Remember me"
-                      checked={remember}
-                      onChange={setRemember}
+    <SignInBackground>
+      <Page type="form">
+        <ScribeLogo />
+        <Card>
+          <form onSubmit={submitAction}>
+            <Space direction="vertical" gap="xxl">
+              <Space direction="vertical" gap="md">
+                <TextInput
+                  placeholder="Password"
+                  name="password"
+                  autoComplete="current-password"
+                  onChange={setPassword}
+                  password
+                  value={password}
+                />
+                {remembered === null && (
+                  <>
+                    <TextInput
+                      placeholder="Secret Key"
+                      name="secretKey"
+                      autoCapitalize="characters"
+                      autoComplete="off"
+                      onChange={(next) => {
+                        setSecretKeyText(next);
+                        setKeyError(false);
+                      }}
+                      value={secretKeyText}
                     />
-                  </Text>
-                </>
-              )}
+                    <ErrorMessage>{keyError && "That doesn't look like a Secret Key"}</ErrorMessage>
+                    {/* The box is sized in em, so the smaller text shrinks it too, to the fields' scale. */}
+                    <Text as="div" size="md">
+                      <Checkbox
+                        name="remember"
+                        label="Remember me"
+                        checked={remember}
+                        onChange={setRemember}
+                      />
+                    </Text>
+                  </>
+                )}
+              </Space>
+              <Button submit loading={isPending} type="primary">
+                Sign In
+              </Button>
             </Space>
-            <Button submit loading={isPending} type="primary">
-              Sign In
-            </Button>
+          </form>
+        </Card>
+        {remembered === null ? (
+          // Alone, it spans the card's width.
+          <Space direction="vertical">
+            <Button to={path.recover()}>Forgot password</Button>
           </Space>
-        </form>
-      </Card>
-      {remembered === null ? (
-        // Alone, it spans the card's width.
-        <Space direction="vertical">
-          <Button to={path.recover()}>Forgot password</Button>
-        </Space>
-      ) : (
-        <Space justify="between" wrap gap="sm">
-          <Button to={path.recover()}>Forgot password</Button>
-          <Button onClick={() => void forgetDevice()}>Forget this device</Button>
-        </Space>
-      )}
-    </Page>
+        ) : (
+          <Space justify="between" wrap gap="sm">
+            <Button to={path.recover()}>Forgot password</Button>
+            <Button onClick={() => void forgetDevice()}>Forget this device</Button>
+          </Space>
+        )}
+      </Page>
+    </SignInBackground>
   );
 };

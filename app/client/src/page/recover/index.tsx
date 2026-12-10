@@ -4,7 +4,7 @@ import { useToast } from '@korzun/design/toast';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { ScribeLogo } from '~/component';
+import { ScribeLogo, SignInBackground } from '~/component';
 import { useRememberedSecretKey } from '~/hook/use-remembered-secret-key';
 import { useSubmit } from '~/hook/use-submit';
 import { recover } from '~/lib/account';
@@ -71,62 +71,64 @@ export const RecoverPage = () => {
   });
 
   return (
-    <Page type="form">
-      <ScribeLogo />
-      <Card title="Forgot password">
-        <form onSubmit={submitAction}>
-          <Space direction="vertical" gap="xxl">
-            <Text tone="secondary">{NEEDS_SECRET_KEY}</Text>
-            <Space direction="vertical" gap="md">
-              <TextInput
-                placeholder="Recovery code"
-                name="recoveryCode"
-                autoCapitalize="characters"
-                autoComplete="off"
-                onChange={setCode}
-                value={code}
-              />
-              {remembered === null && (
+    <SignInBackground>
+      <Page type="form">
+        <ScribeLogo />
+        <Card title="Forgot password">
+          <form onSubmit={submitAction}>
+            <Space direction="vertical" gap="xxl">
+              <Text tone="secondary">{NEEDS_SECRET_KEY}</Text>
+              <Space direction="vertical" gap="md">
                 <TextInput
-                  placeholder="Secret Key"
-                  name="secretKey"
+                  placeholder="Recovery code"
+                  name="recoveryCode"
                   autoCapitalize="characters"
                   autoComplete="off"
-                  onChange={setSecretKey}
-                  value={secretKey}
+                  onChange={setCode}
+                  value={code}
                 />
-              )}
-              <TextInput
-                placeholder="New password"
-                name="newPassword"
-                autoComplete="new-password"
-                password
-                onChange={(next) => {
-                  setNewPassword(next);
-                  setMismatch(false);
-                }}
-                value={newPassword}
-              />
-              <TextInput
-                placeholder="Confirm new password"
-                name="confirmPassword"
-                autoComplete="new-password"
-                password
-                onChange={(next) => {
-                  setConfirm(next);
-                  setMismatch(false);
-                }}
-                value={confirm}
-              />
-              <ErrorMessage>{mismatch && MISMATCH}</ErrorMessage>
+                {remembered === null && (
+                  <TextInput
+                    placeholder="Secret Key"
+                    name="secretKey"
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    onChange={setSecretKey}
+                    value={secretKey}
+                  />
+                )}
+                <TextInput
+                  placeholder="New password"
+                  name="newPassword"
+                  autoComplete="new-password"
+                  password
+                  onChange={(next) => {
+                    setNewPassword(next);
+                    setMismatch(false);
+                  }}
+                  value={newPassword}
+                />
+                <TextInput
+                  placeholder="Confirm new password"
+                  name="confirmPassword"
+                  autoComplete="new-password"
+                  password
+                  onChange={(next) => {
+                    setConfirm(next);
+                    setMismatch(false);
+                  }}
+                  value={confirm}
+                />
+                <ErrorMessage>{mismatch && MISMATCH}</ErrorMessage>
+              </Space>
+              <Button submit disabled={incomplete} loading={isPending} type="primary">
+                Set new password
+              </Button>
             </Space>
-            <Button submit disabled={incomplete} loading={isPending} type="primary">
-              Set new password
-            </Button>
-          </Space>
-        </form>
-      </Card>
-      <Button to={path.login()}>Back to sign in</Button>
-    </Page>
+          </form>
+        </Card>
+        <Button to={path.login()}>Back to sign in</Button>
+      </Page>
+    </SignInBackground>
   );
 };

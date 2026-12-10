@@ -1,5 +1,6 @@
 ## Unreleased
 
+- The sign-in and Forgot password pages sit on an animated pixel field: soft Perlin clouds in four bands, at half strength over the page colour, lit around the cursor (a still frame for anyone who asks for less motion). `@korzun/design` 0.23.0, for its `PixelBackground`.
 - The sign-in, Forgot password and setup pages show the Scribe mark above the form, as Context does.
 - Signing back in after Sign out opens Meetings, not the page you signed out from. A sign-out after the idle hour, or a link opened while signed out, still returns you to that page after signing in.
 - Removed: deleting the whole library from the browser. The sign-in page's "Lost everything" link and its page are gone, and so is the vault route behind them, `DELETE /api/v1/library`, so nothing reachable over the network can wipe the library, even with the setup code. An owner who has lost the Secret Key starts over by deleting the vault's data on the host (the README's "Recovery" says how). The setup code now only authorizes creating a library. The machinery that only the reset needed goes with it: the vault-wide write gate, the reset epoch every request and upload carried (migration `0009` drops the `uploads.epoch` column and the stored epoch), and signing-secret rotation.
