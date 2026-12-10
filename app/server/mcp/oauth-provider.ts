@@ -56,13 +56,15 @@ export type OAuthProviderDeps = {
 
 /**
  * Compares the token request's `resource` to the one the code was bound to.
- * RFC 8707: a code bound to a resource must be exchanged for the same one; a
- * code bound to none accepts any (or no) resource. Fragments and one trailing
- * slash are ignored, as the SDK's bearer middleware does.
+ * RFC 8707: a token request that names a resource must name the one the code
+ * was bound to. Naming none is allowed (§2.2 makes the parameter optional on
+ * the token request) and means the resource that was authorized: clients such
+ * as Raycast send `resource` to /authorize only. A code bound to none accepts
+ * any resource. Fragments and one trailing slash are ignored, as the SDK's
+ * bearer middleware does.
  */
 const sameResource = (bound: string | null, requested: URL | undefined): boolean => {
-  if (bound === null) return true;
-  if (requested === undefined) return false;
+  if (bound === null || requested === undefined) return true;
   const strip = (value: string) => value.split('#')[0].replace(/\/$/, '');
   return strip(bound) === strip(requested.href);
 };

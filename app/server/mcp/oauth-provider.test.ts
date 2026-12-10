@@ -279,6 +279,31 @@ describe('token exchange', () => {
     expect(wrong.status).toBe(400);
     expect(wrong.body.error).toBe('invalid_grant');
   });
+
+  it('accepts the bound resource, with or without a trailing slash', async () => {
+    const client = await register();
+    const { verifier, challenge } = pkce();
+    const code = await mintCode(client.client_id, challenge, {
+      resource: 'https://vault.example/mcp',
+    });
+    const res = await exchange(client.client_id, code, verifier, {
+      resource: 'https://vault.example/mcp/',
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it('accepts a token request that omits the resource the code was bound to', async () => {
+    // RFC 8707 §2.2: resource is optional on the token request; Raycast sends
+    // it to /authorize only.
+    const client = await register();
+    const { verifier, challenge } = pkce();
+    const code = await mintCode(client.client_id, challenge, {
+      resource: 'https://vault.example/mcp',
+    });
+    const res = await exchange(client.client_id, code, verifier);
+    expect(res.status).toBe(200);
+    expect(await opensLibrary(res.body.access_token)).toBe(true);
+  });
 });
 
 describe('refresh', () => {
