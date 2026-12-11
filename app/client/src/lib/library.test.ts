@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { STARTER_TAG_LIST } from './artifacts';
 import { toBase64 } from './bytes';
-import { loadMeeting, loadMeetingList, loadMeetingTitles, loadTagList } from './library';
+import {
+  loadMeeting,
+  loadMeetingDetails,
+  loadMeetingManifests,
+  loadMeetingTitles,
+  loadTagList,
+} from './library';
 import { blobAad, seal } from './seal';
 
 const library = { libraryId: 'lib', libraryKey: new Uint8Array(32).fill(3) };
@@ -36,8 +42,8 @@ const manifest = (id: string, title: string) => ({
   duration: 600,
 });
 
-describe('loadMeetingList', () => {
-  it('opens every page of manifests, summaries and tags', async () => {
+describe('loadMeetingManifests', () => {
+  it('opens every page of manifests, asking for manifests only', async () => {
     const pages = [
       {
         meetings: [
@@ -80,17 +86,12 @@ describe('loadMeetingList', () => {
       bodies.push(JSON.parse(init!.body as string));
       return json(200, pages[bodies.length - 1]);
     };
-    const list = await loadMeetingList(library);
+    const list = await loadMeetingManifests(library);
     expect(list?.map((m) => m.manifest.title)).toEqual(['One', 'Two']);
-    expect(list?.[0]?.summary?.text).toBe('Hi');
-    expect(list?.[1]?.summary).toBeNull();
-    expect(bodies).toEqual([
-      { kinds: ['manifest', 'summary', 'tags'] },
-      { kinds: ['manifest', 'summary', 'tags'], after: 'm1' },
-    ]);
+    expect(bodies).toEqual([{ kinds: ['manifest'] }, { kinds: ['manifest'], after: 'm1' }]);
   });
 
-  it('a blob that does not open reads as absent; a meeting without a readable manifest is left out', async () => {
+  it('a meeting without a readable manifest is left out', async () => {
     const wrongRevision = await sealFor('m1', 'summary', 1, { text: 'x' });
     routes['/api/v1/meetings/blobs'] = async () =>
       json(200, {
@@ -120,14 +121,57 @@ describe('loadMeetingList', () => {
         ],
         nextAfter: null,
       });
-    const list = await loadMeetingList(library);
+    const list = await loadMeetingManifests(library);
     expect(list?.map((m) => m.id)).toEqual(['m1']);
-    expect(list?.[0]?.summary).toBeNull();
   });
 
   it('is null when the vault cannot be read', async () => {
     routes['/api/v1/meetings/blobs'] = () => json(500, { error: 'x' });
-    expect(await loadMeetingList(library)).toBeNull();
+    expect(await loadMeetingManifests(library)).toBeNull();
+  });
+});
+
+describe('loadMeetingDetails', () => {
+  it("reads the named meetings' summaries and tags, one entry for each asked", async () => {
+    const bodies: unknown[] = [];
+    const wrongRevision = await sealFor('m2', 'summary', 1, { text: 'x' });
+    routes['/api/v1/meetings/blobs'] = async (init) => {
+      bodies.push(JSON.parse(init!.body as string));
+      return json(200, {
+        meetings: [
+          {
+            id: 'm1',
+            blobs: [
+              {
+                kind: 'summary',
+                revision: 1,
+                data: toBase64(await sealFor('m1', 'summary', 1, { text: 'Hi' })),
+              },
+              {
+                kind: 'tags',
+                revision: 1,
+                data: toBase64(await sealFor('m1', 'tags', 1, { taggerVersion: 1, applied: [] })),
+              },
+            ],
+          },
+          { id: 'm2', blobs: [{ kind: 'summary', revision: 2, data: toBase64(wrongRevision) }] },
+        ],
+        nextAfter: null,
+      });
+    };
+    const details = await loadMeetingDetails(library, ['m1', 'm2', 'gone']);
+    expect(bodies).toEqual([{ kinds: ['summary', 'tags'], ids: ['m1', 'm2', 'gone'] }]);
+    expect(details?.get('m1')).toEqual({
+      summary: { text: 'Hi' },
+      tags: { taggerVersion: 1, applied: [] },
+    });
+    expect(details?.get('m2')).toEqual({ summary: null, tags: null });
+    expect(details?.get('gone')).toEqual({ summary: null, tags: null });
+  });
+
+  it('is null when the vault cannot be read', async () => {
+    routes['/api/v1/meetings/blobs'] = () => json(500, { error: 'x' });
+    expect(await loadMeetingDetails(library, ['m1'])).toBeNull();
   });
 });
 
@@ -178,7 +222,7 @@ describe('a malformed manifest', () => {
         ],
         nextAfter: null,
       });
-    expect(await loadMeetingList(library)).toEqual([]);
+    expect(await loadMeetingManifests(library)).toEqual([]);
   });
 });
 

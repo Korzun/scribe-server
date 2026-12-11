@@ -26,6 +26,8 @@ export type MeetingSearchBarProps = {
   reprocessing: ReadonlyMap<string, ReprocessState>;
   filter: MeetingFilter;
   onChange: (filter: MeetingFilter) => void;
+  /** Called when the search takes focus: the list reads what the search needs. */
+  onFocus?: () => void;
 };
 
 /** A reprocessing state reports a state, so it takes a status tone. */
@@ -101,6 +103,7 @@ export const MeetingSearchBar = ({
   reprocessing,
   filter,
   onChange,
+  onFocus,
 }: MeetingSearchBarProps) => {
   const theme = useTheme();
   const byId = new Map(tagList.tags.map((t) => [t.id, t]));
@@ -150,7 +153,7 @@ export const MeetingSearchBar = ({
           })}
         </Space>
       )}
-      <form onSubmit={(event) => event.preventDefault()}>
+      <form onSubmit={(event) => event.preventDefault()} onFocus={onFocus}>
         <Combobox
           name="q"
           fullWidth

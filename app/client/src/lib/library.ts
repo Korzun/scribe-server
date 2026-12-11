@@ -52,53 +52,83 @@ const isManifest = (m: Manifest | null): m is Manifest =>
   !Number.isNaN(Date.parse(m.startedAt)) &&
   typeof m.duration === 'number';
 
-/** One meeting as the list shows it. */
-export type MeetingListEntry = {
-  id: string;
-  manifest: Manifest;
+/** A meeting's summary and tags: what its row shows beyond the manifest. */
+export type MeetingDetails = {
   summary: MeetingSummaryFile | null;
   tags: MeetingTagsFile | null;
 };
 
-type BatchPage = {
-  meetings: Array<{ id: string; blobs: Array<{ kind: string; revision: number; data: string }> }>;
-  nextAfter: string | null;
+/** A meeting the list can place, before its details are read. */
+export type ListedManifest = { id: string; manifest: Manifest };
+
+/** One meeting as the list shows it. */
+export type MeetingListEntry = ListedManifest & MeetingDetails;
+
+type BatchMeeting = { id: string; blobs: Array<{ kind: string; revision: number; data: string }> };
+type BatchPage = { meetings: BatchMeeting[]; nextAfter: string | null };
+
+/** The most meetings one batch request reads, as the vault caps it. */
+export const BATCH_MAX_MEETINGS = 200;
+
+const postBatch = (body: object): Promise<ApiResult<BatchPage>> =>
+  api<BatchPage>('/api/v1/meetings/blobs', { method: 'POST', body: JSON.stringify(body) });
+
+/** Opens one kind from a batch entry; null when it is absent or does not open. */
+const readKind = <T>(library: UnlockedLibrary, { id, blobs }: BatchMeeting, kind: string) => {
+  const blob = blobs.find((b) => b.kind === kind);
+  return blob === undefined
+    ? Promise.resolve(null)
+    : openJson<T>(library, id, kind, blob.revision, fromBase64(blob.data));
 };
 
 /**
  * Every live meeting with a manifest that opens, in vault order (the caller
- * sorts: only it can read the dates). Null when the vault could not be read.
+ * sorts: only it can read the dates). Manifests only, so this stays small;
+ * each row's summary and tags come from `loadMeetingDetails` as it is shown.
+ * Null when the vault could not be read.
  */
-export async function loadMeetingList(
+export async function loadMeetingManifests(
   library: UnlockedLibrary
-): Promise<MeetingListEntry[] | null> {
-  const out: MeetingListEntry[] = [];
+): Promise<ListedManifest[] | null> {
+  const out: ListedManifest[] = [];
   let after: string | null = null;
   do {
-    const res: ApiResult<BatchPage> = await api<BatchPage>('/api/v1/meetings/blobs', {
-      method: 'POST',
-      body: JSON.stringify({ kinds: ['manifest', 'summary', 'tags'], ...(after ? { after } : {}) }),
-    });
+    const res = await postBatch({ kinds: ['manifest'], ...(after ? { after } : {}) });
     if (!res.ok) return null;
     const opened = await Promise.all(
-      res.body.meetings.map(async ({ id, blobs }) => {
-        const read = <T>(kind: string) => {
-          const blob = blobs.find((b) => b.kind === kind);
-          return blob === undefined
-            ? Promise.resolve(null)
-            : openJson<T>(library, id, kind, blob.revision, fromBase64(blob.data));
-        };
-        const [manifest, summary, tags] = await Promise.all([
-          read<Manifest>('manifest'),
-          read<MeetingSummaryFile>('summary'),
-          read<MeetingTagsFile>('tags'),
-        ]);
-        return isManifest(manifest) ? { id, manifest, summary, tags } : null;
+      res.body.meetings.map(async (meeting) => {
+        const manifest = await readKind<Manifest>(library, meeting, 'manifest');
+        return isManifest(manifest) ? { id: meeting.id, manifest } : null;
       })
     );
     for (const entry of opened) if (entry !== null) out.push(entry);
     after = res.body.nextAfter;
   } while (after !== null);
+  return out;
+}
+
+/**
+ * The summaries and tags of the meetings named (at most `BATCH_MAX_MEETINGS`),
+ * one entry for each: a meeting the vault no longer has reads as having
+ * neither. Null when the vault could not be read.
+ */
+export async function loadMeetingDetails(
+  library: UnlockedLibrary,
+  ids: string[]
+): Promise<Map<string, MeetingDetails> | null> {
+  const out = new Map<string, MeetingDetails>(ids.map((id) => [id, { summary: null, tags: null }]));
+  if (ids.length === 0) return out;
+  const res = await postBatch({ kinds: ['summary', 'tags'], ids });
+  if (!res.ok) return null;
+  await Promise.all(
+    res.body.meetings.map(async (meeting) => {
+      const [summary, tags] = await Promise.all([
+        readKind<MeetingSummaryFile>(library, meeting, 'summary'),
+        readKind<MeetingTagsFile>(library, meeting, 'tags'),
+      ]);
+      if (out.has(meeting.id)) out.set(meeting.id, { summary, tags });
+    })
+  );
   return out;
 }
 
@@ -112,23 +142,12 @@ export async function loadMeetingTitles(
   const titles = new Map<string, string>();
   let after: string | null = null;
   do {
-    const res: ApiResult<BatchPage> = await api<BatchPage>('/api/v1/meetings/blobs', {
-      method: 'POST',
-      body: JSON.stringify({ kinds: ['manifest'], ...(after ? { after } : {}) }),
-    });
+    const res = await postBatch({ kinds: ['manifest'], ...(after ? { after } : {}) });
     if (!res.ok) return null;
     await Promise.all(
-      res.body.meetings.map(async ({ id, blobs }) => {
-        const blob = blobs.find((b) => b.kind === 'manifest');
-        if (blob === undefined) return;
-        const manifest = await openJson<Manifest>(
-          library,
-          id,
-          'manifest',
-          blob.revision,
-          fromBase64(blob.data)
-        );
-        if (typeof manifest?.title === 'string') titles.set(id, manifest.title);
+      res.body.meetings.map(async (meeting) => {
+        const manifest = await readKind<Manifest>(library, meeting, 'manifest');
+        if (typeof manifest?.title === 'string') titles.set(meeting.id, manifest.title);
       })
     );
     after = res.body.nextAfter;

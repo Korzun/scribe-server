@@ -123,9 +123,13 @@ meeting does not scale (hundreds of meetings, three blobs each). New, read-only:
 - `POST /api/v1/meetings/blobs` with `{ kinds: ["manifest", "summary", "tags"], after?, limit? }`
   answers `{ meetings: [{ id, blobs: [{ kind, revision, data: base64 }] }], nextAfter }`. The
   vault returns ciphertext only, as the single-blob route does; limit 200 meetings per page.
+  With `ids` (up to 200, and neither `after` nor `limit`) it reads just those live meetings.
 
-The client loads every page of manifests at start (small), sorts, groups, then renders. The tag
-list (`library/blobs/tag-list`) is read once.
+The client loads every page of manifests at start (small), sorts and groups them. Summaries and
+tags are read by `ids` a page of 25 rows at a time, as the end of the list scrolls near, and
+rows wait for theirs so the list grows without shifting; the search, once focused, reads the
+rest, since it filters and suggests by summary and tags. The tag list
+(`library/blobs/tag-list`) is read once.
 
 ### Nav and routes
 

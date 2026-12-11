@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Meetings shows 25 meetings at first and the next 25 as you scroll near the end, in place of the whole library at once. Every manifest is still read up front (small, and the only way to sort by date, which the vault cannot read), but summaries and tags are read only for the rows being shown; the search reads the rest once you focus it. `POST /api/v1/meetings/blobs` takes `ids`, to read just the meetings named.
 - The sign-in and Forgot password pages sit on an animated pixel field: soft Perlin clouds in four bands, at half strength over the page colour, lit around the cursor (a still frame for anyone who asks for less motion). `@korzun/design` 0.23.0, for its `PixelBackground`.
 - The sign-in, Forgot password and setup pages show the Scribe mark above the form, as Context does.
 - Signing back in after Sign out opens Meetings, not the page you signed out from. A sign-out after the idle hour, or a link opened while signed out, still returns you to that page after signing in.
