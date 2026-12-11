@@ -86,6 +86,23 @@ describe('POST /api/v1/meetings/blobs', () => {
     expect(second.body.nextAfter).toBeNull();
   });
 
+  it('reads just the live meetings named by ids, unpaged', async () => {
+    const res = await batch({ kinds: ['summary'], ids: [ids[2], ids[0], crypto.randomUUID()] });
+    expect(res.status).toBe(200);
+    const meetings = res.body.meetings as Entry[];
+    expect(meetings.map((m) => m.id)).toEqual([ids[0], ids[2]]);
+    expect(meetings[0]!.blobs.map((b) => b.kind)).toEqual(['summary']);
+    expect(meetings[1]!.blobs).toEqual([]);
+    expect(res.body.nextAfter).toBeNull();
+  });
+
+  it('refuses ids alongside paging, and a malformed or empty id list', async () => {
+    expect((await batch({ kinds: ['manifest'], ids: [ids[0]], after: ids[0] })).status).toBe(400);
+    expect((await batch({ kinds: ['manifest'], ids: [ids[0]], limit: 1 })).status).toBe(400);
+    expect((await batch({ kinds: ['manifest'], ids: ['nope'] })).status).toBe(400);
+    expect((await batch({ kinds: ['manifest'], ids: [] })).status).toBe(400);
+  });
+
   it('answers a signed-in browser too', async () => {
     const browser = new VaultClient(h.app);
     await browser.login({ password: owner.password, secretKey: owner.secretKey });
@@ -109,5 +126,6 @@ describe('POST /api/v1/meetings/blobs', () => {
     expect(del.status).toBe(204);
     const res = await batch({ kinds: ['manifest'] });
     expect((res.body.meetings as Entry[]).map((m) => m.id)).toEqual(ids.slice(0, 2));
+    expect((await batch({ kinds: ['manifest'], ids: [ids[2]] })).body.meetings).toEqual([]);
   });
 });

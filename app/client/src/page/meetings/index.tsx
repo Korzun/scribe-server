@@ -1,11 +1,19 @@
 import { EmptyState, Heading, Page, Space } from '@korzun/design/component';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
-import { LoadingState, MeetingRow, MeetingSearchBar, UnreachableState } from '~/component';
+import { ListEnd, LoadingState, MeetingRow, MeetingSearchBar, UnreachableState } from '~/component';
 import { orderedTags, STARTER_TAG_LIST, type TagListFile } from '~/lib/artifacts';
 import { loadMeetingJobs, reprocessState, type Job, type ReprocessState } from '~/lib/dashboard';
-import { loadMeetingList, loadTagList, type MeetingListEntry } from '~/lib/library';
+import {
+  BATCH_MAX_MEETINGS,
+  loadMeetingDetails,
+  loadMeetingManifests,
+  loadTagList,
+  type ListedManifest,
+  type MeetingDetails,
+  type MeetingListEntry,
+} from '~/lib/library';
 import type { UnlockedLibrary } from '~/lib/library-unlock';
 import { newestFirst, sections } from '~/lib/meeting-list';
 import {
@@ -13,17 +21,22 @@ import {
   filterMeetings,
   filterToParams,
   isFiltering,
+  queryWords,
   type MeetingFilter,
 } from '~/lib/meeting-search';
 import { useLibraryKey } from '~/provider/library-key';
 import { path } from '~/router';
+
+/** Rows shown at first, and added each time the end of the list scrolls near. */
+export const PAGE_SIZE = 25;
 
 type Loaded =
   | { status: 'loading' }
   | { status: 'failed' }
   | {
       status: 'loaded';
-      meetings: MeetingListEntry[];
+      /** Every meeting, newest first: manifests only, so the list can sort and group. */
+      meetings: ListedManifest[];
       tagList: TagListFile;
       /** Each meeting's open or failed reprocessing job. */
       jobs: Map<string, Job>;
@@ -46,9 +59,15 @@ export const firstLine = (text: string): string | null => {
 };
 
 const NO_REPROCESSING: ReadonlyMap<string, ReprocessState> = new Map();
+const NO_DETAILS: MeetingDetails = { summary: null, tags: null };
+const NO_MEETINGS: ListedManifest[] = [];
+
+/** Whether a filter reads summaries or tags, so every meeting's must be loaded first. */
+const readsDetails = (filter: MeetingFilter) =>
+  queryWords(filter.query).length > 0 || filter.tags.length > 0;
 
 const loadedList = (
-  meetings: MeetingListEntry[],
+  meetings: ListedManifest[],
   tagList: TagListFile,
   jobs: Map<string, Job>
 ): Loaded => {
@@ -61,13 +80,13 @@ const loadedList = (
   return { status: 'loaded', meetings: newestFirst(meetings), tagList, jobs, reprocessing, now };
 };
 
-/** Every meeting and the tag list, decrypted in this tab; nothing while locked. */
+/** Every meeting's manifest and the tag list, decrypted in this tab; nothing while locked. */
 function useMeetingList(library: UnlockedLibrary | null): Loaded {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   useEffect(() => {
     if (library === null) return;
     let cancelled = false;
-    void Promise.all([loadMeetingList(library), loadTagList(library), loadMeetingJobs()]).then(
+    void Promise.all([loadMeetingManifests(library), loadTagList(library), loadMeetingJobs()]).then(
       ([meetings, tagList, jobs]) => {
         if (cancelled) return;
         setLoaded(meetings === null ? { status: 'failed' } : loadedList(meetings, tagList, jobs));
@@ -80,28 +99,71 @@ function useMeetingList(library: UnlockedLibrary | null): Loaded {
   return loaded;
 }
 
-const MeetingList = ({ loaded, filter }: { loaded: Loaded; filter: MeetingFilter }) => {
+type Details = {
+  /** Each meeting's summary and tags, by id, for those read so far. */
+  byId: ReadonlyMap<string, MeetingDetails>;
+  /** The last read failed; nothing more is asked for until `retry`. */
+  failed: boolean;
+  retry: () => void;
+};
+
+/**
+ * The summaries and tags of the meetings `wanted` names, read as they are
+ * wanted, at most a batch at a time, and kept for the life of the page.
+ */
+function useMeetingDetails(library: UnlockedLibrary | null, wanted: string[]): Details {
+  const [byId, setById] = useState<ReadonlyMap<string, MeetingDetails>>(new Map());
+  const [failed, setFailed] = useState(false);
+  const next = wanted.filter((id) => !byId.has(id)).slice(0, BATCH_MAX_MEETINGS);
+  // A string, so the read starts once per set of ids, not once per render.
+  const key = next.join(',');
+  useEffect(() => {
+    if (library === null || key === '' || failed) return;
+    let cancelled = false;
+    void loadMeetingDetails(library, key.split(',')).then((read) => {
+      if (cancelled) return;
+      if (read === null) setFailed(true);
+      else setById((prev) => new Map([...prev, ...read]));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [library, key, failed]);
+  const retry = useCallback(() => setFailed(false), []);
+  return { byId, failed, retry };
+}
+
+type MeetingListProps = {
+  loaded: Extract<Loaded, { status: 'loaded' }>;
+  /** The meetings with what is known of their details, in list order. */
+  entries: MeetingListEntry[];
+  details: Details;
+  filter: MeetingFilter;
+  /** How many of the matching meetings to show. */
+  limit: number;
+  onShowMore: () => void;
+};
+
+const MeetingList = ({ loaded, entries, details, filter, limit, onShowMore }: MeetingListProps) => {
   const found = useMemo(
-    () =>
-      loaded.status === 'loaded'
-        ? filterMeetings(loaded.meetings, filter, loaded.tagList, loaded.reprocessing)
-        : [],
-    [loaded, filter]
+    () => filterMeetings(entries, filter, loaded.tagList, loaded.reprocessing),
+    [entries, filter, loaded]
   );
 
-  if (loaded.status === 'loading') {
-    return <LoadingState />;
-  }
-  if (loaded.status === 'failed') {
-    return (
-      <EmptyState danger title="Couldn't load meetings">
-        Check your connection and reload.
-      </EmptyState>
-    );
-  }
   if (loaded.meetings.length === 0) {
     return (
       <EmptyState title="No meetings yet">Meetings recorded on your Macs show up here.</EmptyState>
+    );
+  }
+  // A search through summaries and tags waits for every meeting's.
+  const searching = readsDetails(filter) && loaded.meetings.some((m) => !details.byId.has(m.id));
+  if (searching) {
+    return details.failed ? (
+      <EmptyState danger title="Couldn't search meetings">
+        Check your connection and reload.
+      </EmptyState>
+    ) : (
+      <LoadingState />
     );
   }
   if (found.length === 0) {
@@ -111,11 +173,16 @@ const MeetingList = ({ loaded, filter }: { loaded: Loaded; filter: MeetingFilter
       </EmptyState>
     );
   }
+  // Rows wait for their summary and tags, so the list grows without shifting.
+  const page = found.slice(0, limit);
+  const ready = page.findIndex((m) => !details.byId.has(m.id));
+  const shown = ready === -1 ? page : page.slice(0, ready);
+  if (shown.length === 0 && !details.failed) return <LoadingState />;
   // Read once per load: every heading is a claim about "now".
   const clock = { now: loaded.now };
   return (
     <Space direction="vertical" gap="xxxl">
-      {sections(found, clock).map((section) => (
+      {sections(shown, clock).map((section) => (
         <Space
           as="section"
           key={section.key}
@@ -141,6 +208,13 @@ const MeetingList = ({ loaded, filter }: { loaded: Loaded; filter: MeetingFilter
           ))}
         </Space>
       ))}
+      <ListEnd
+        hasMore={shown.length < found.length}
+        loading={shown.length < page.length && !details.failed}
+        failed={details.failed}
+        onLoadMore={details.failed ? details.retry : onShowMore}
+        what="older meetings"
+      />
     </Space>
   );
 };
@@ -148,24 +222,66 @@ const MeetingList = ({ loaded, filter }: { loaded: Loaded; filter: MeetingFilter
 /**
  * The landing page (web library design §3): every meeting, newest first,
  * grouped the way the Mac's sidebar groups them, with a search at the top
- * that narrows it by words, tags and attendees. Locked, it asks for the
- * password instead; everything is decrypted here, in this tab's memory.
+ * that narrows it by words, tags and attendees. Every manifest is read up
+ * front, as only this tab can sort them; the rows' summaries and tags are
+ * read a page at a time as the end of the list scrolls near, and all of them
+ * once the search is used. Locked, it asks for the password instead;
+ * everything is decrypted here, in this tab's memory.
  */
 export const MeetingsPage = () => {
   const { state } = useLibraryKey();
-  const loaded = useMeetingList(state.status === 'unlocked' ? state.library : null);
+  const library = state.status === 'unlocked' ? state.library : null;
+  const loaded = useMeetingList(library);
   // In the address, so going back to the list from a meeting keeps the search.
   const [params, setParams] = useSearchParams();
   const filter = useMemo(() => filterFromParams(params), [params]);
   const setFilter = (next: MeetingFilter) => setParams(filterToParams(next), { replace: true });
 
+  // How many matches to show, for the filter it was counted under: a new
+  // search starts again from the first page.
+  const filterKey = params.toString();
+  const [shown, setShown] = useState({ filterKey, limit: PAGE_SIZE });
+  const limit = shown.filterKey === filterKey ? shown.limit : PAGE_SIZE;
+  const showMore = useCallback(
+    () => setShown({ filterKey, limit: limit + PAGE_SIZE }),
+    [filterKey, limit]
+  );
+  // Once the search is touched, every meeting's tags feed its suggestions.
+  const [searchUsed, setSearchUsed] = useState(false);
+
+  const meetings = loaded.status === 'loaded' ? loaded.meetings : NO_MEETINGS;
+  const wantAll = searchUsed || readsDetails(filter);
+  // Without a search through details, the filter reads manifests only, so
+  // the rows it would show are known before their details are.
+  const visible = useMemo(
+    () =>
+      wantAll || loaded.status !== 'loaded'
+        ? meetings
+        : filterMeetings(
+            meetings.map((m) => ({ ...m, ...NO_DETAILS })),
+            filter,
+            loaded.tagList,
+            loaded.reprocessing
+          ).slice(0, limit),
+    [wantAll, loaded, meetings, filter, limit]
+  );
+  const details = useMeetingDetails(
+    library,
+    useMemo(() => visible.map((m) => m.id), [visible])
+  );
+  const entries = useMemo(
+    () => meetings.map((m) => ({ ...m, ...(details.byId.get(m.id) ?? NO_DETAILS) })),
+    [meetings, details.byId]
+  );
+
   const search = state.status === 'unlocked' && (
     <MeetingSearchBar
-      meetings={loaded.status === 'loaded' ? loaded.meetings : []}
+      meetings={entries}
       tagList={loaded.status === 'loaded' ? loaded.tagList : STARTER_TAG_LIST}
       reprocessing={loaded.status === 'loaded' ? loaded.reprocessing : NO_REPROCESSING}
       filter={filter}
       onChange={setFilter}
+      onFocus={() => setSearchUsed(true)}
     />
   );
   return (
@@ -178,7 +294,22 @@ export const MeetingsPage = () => {
     >
       {state.status === 'checking' && <LoadingState />}
       {state.status === 'unreachable' && <UnreachableState />}
-      {state.status === 'unlocked' && <MeetingList loaded={loaded} filter={filter} />}
+      {state.status === 'unlocked' && loaded.status === 'loading' && <LoadingState />}
+      {state.status === 'unlocked' && loaded.status === 'failed' && (
+        <EmptyState danger title="Couldn't load meetings">
+          Check your connection and reload.
+        </EmptyState>
+      )}
+      {state.status === 'unlocked' && loaded.status === 'loaded' && (
+        <MeetingList
+          loaded={loaded}
+          entries={entries}
+          details={details}
+          filter={filter}
+          limit={limit}
+          onShowMore={showMore}
+        />
+      )}
     </Page>
   );
 };

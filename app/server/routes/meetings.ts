@@ -25,11 +25,16 @@ const MAX_MEETINGS_LIMIT = 500;
 const BATCH_KINDS = ['manifest', 'summary', 'tags'] as const;
 const BATCH_MAX_MEETINGS = 200;
 const BATCH_MAX_BLOB_BYTES = 256 * 1024;
-const batchBody = z.object({
-  kinds: z.array(z.enum(BATCH_KINDS)).min(1).max(BATCH_KINDS.length),
-  after: z.string().refine(isCanonicalUuid).optional(),
-  limit: z.number().int().min(1).max(BATCH_MAX_MEETINGS).optional(),
-});
+const batchBody = z
+  .object({
+    kinds: z.array(z.enum(BATCH_KINDS)).min(1).max(BATCH_KINDS.length),
+    after: z.string().refine(isCanonicalUuid).optional(),
+    limit: z.number().int().min(1).max(BATCH_MAX_MEETINGS).optional(),
+    // Named meetings instead of a page: the list reads its rows' summaries
+    // and tags as they scroll in. Not paged, so neither `after` nor `limit`.
+    ids: z.array(z.string().refine(isCanonicalUuid)).min(1).max(BATCH_MAX_MEETINGS).optional(),
+  })
+  .refine((b) => b.ids === undefined || (b.after === undefined && b.limit === undefined));
 
 /** The meeting id from the path, or `null` when it is not a canonical lowercase UUID. */
 const meetingId = (req: Request): string | null => {
@@ -166,8 +171,9 @@ export function createMeetingsRouter({
    * Many meetings' small blobs in one round trip, as ciphertext exactly as
    * stored (base64), so a browser can open every manifest and sort the list
    * itself: the vault cannot, it never sees a title or a date. Live meetings
-   * only, in id order, paged like `GET /meetings`. A blob whose file is gone
-   * is left out, as its single-blob route would answer 404.
+   * only, in id order, paged like `GET /meetings`; or, given `ids`, those of
+   * them that are live, unpaged. A blob whose file is gone is left out, as
+   * its single-blob route would answer 404.
    */
   router.post('/meetings/blobs', auth, async (req, res, next) => {
     try {
@@ -176,9 +182,13 @@ export function createMeetingsRouter({
         res.status(400).json({ error: 'Invalid request' });
         return;
       }
-      const { kinds, after, limit = BATCH_MAX_MEETINGS } = parsed.data;
+      const { kinds, after, ids, limit = BATCH_MAX_MEETINGS } = parsed.data;
       const rows = await prisma.meeting.findMany({
-        where: { deletedAt: null, ...(after !== undefined ? { id: { gt: after } } : {}) },
+        where: {
+          deletedAt: null,
+          ...(ids !== undefined ? { id: { in: ids } } : {}),
+          ...(after !== undefined ? { id: { gt: after } } : {}),
+        },
         orderBy: { id: 'asc' },
         take: limit + 1,
       });

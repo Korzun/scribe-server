@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -6,7 +6,7 @@ import { toBase64 } from '~/lib/bytes';
 import { blobAad, seal } from '~/lib/seal';
 import { renderWithProviders } from '~/test-utils';
 
-import { firstLine, MeetingsPage } from './index';
+import { firstLine, MeetingsPage, PAGE_SIZE } from './index';
 
 const library = { libraryId: 'lib', libraryKey: new Uint8Array(32).fill(5) };
 const enc = new TextEncoder();
@@ -189,6 +189,102 @@ describe('MeetingsPage', () => {
   it('locked, has no search', () => {
     renderWithProviders(<MeetingsPage />);
     expect(screen.queryByRole('combobox', { name: 'Search meetings' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a long list', () => {
+  /** A stand-in IntersectionObserver for the end of the list: jsdom has none. */
+  const observeEnd = () => {
+    let callback: IntersectionObserverCallback | null = null;
+    let observer: IntersectionObserver | null = null;
+    class Observer {
+      constructor(cb: IntersectionObserverCallback) {
+        callback = cb;
+        observer = this as unknown as IntersectionObserver;
+      }
+      observe() {}
+      disconnect() {
+        callback = null;
+      }
+    }
+    vi.stubGlobal('IntersectionObserver', Observer);
+    return {
+      observing: () => callback !== null,
+      scrollNear: () =>
+        callback?.([{ isIntersecting: true } as IntersectionObserverEntry], observer!),
+    };
+  };
+
+  const COUNT = PAGE_SIZE + 5;
+  /** Meeting i started i hours ago; ids sort oldest first, as the vault pages them. */
+  const idOf = (i: number) => `m${String(COUNT - i).padStart(3, '0')}`;
+  let bodies: Array<{ kinds: string[]; ids?: string[] }>;
+
+  beforeEach(async () => {
+    bodies = [];
+    const all = await Promise.all(
+      Array.from({ length: COUNT }, async (_, i) => {
+        const id = idOf(i);
+        return {
+          id,
+          manifest: await sealed(id, 'manifest', {
+            meetingID: id,
+            title: `Meeting ${i}`,
+            startedAt: hoursAgo(i),
+            duration: 600,
+          }),
+          summary: await sealed(id, 'summary', { text: `Summary of number ${i}` }),
+        };
+      })
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init?: RequestInit) => {
+        if (path !== '/api/v1/meetings/blobs') return json(404, {});
+        const body = JSON.parse(init!.body as string) as { kinds: string[]; ids?: string[] };
+        bodies.push(body);
+        const named = body.ids === undefined ? all : all.filter((m) => body.ids!.includes(m.id));
+        return json(200, {
+          meetings: named.map((m) => ({
+            id: m.id,
+            blobs: body.kinds.map((kind) => ({
+              kind,
+              revision: 1,
+              data: kind === 'manifest' ? m.manifest : m.summary,
+            })),
+          })),
+          nextAfter: null,
+        });
+      })
+    );
+  });
+
+  it('reads every manifest, but shows and reads details for a page at a time', async () => {
+    const end = observeEnd();
+    renderWithProviders(<MeetingsPage />, { libraryKey: unlocked });
+    expect(await screen.findByRole('link', { name: 'Open Meeting 0' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /^Open Meeting/ })).toHaveLength(PAGE_SIZE);
+    expect(screen.getByText('Summary of number 0')).toBeInTheDocument();
+    expect(bodies[0]).toEqual({ kinds: ['manifest'] });
+    expect(bodies[1]!.kinds).toEqual(['summary', 'tags']);
+    expect(bodies[1]!.ids).toEqual(Array.from({ length: PAGE_SIZE }, (_, i) => idOf(i)));
+
+    expect(end.observing()).toBe(true);
+    act(() => end.scrollNear());
+    expect(await screen.findByRole('link', { name: `Open Meeting ${COUNT - 1}` })).toBeVisible();
+    expect(screen.getAllByRole('link', { name: /^Open Meeting/ })).toHaveLength(COUNT);
+    expect(bodies[2]!.ids).toHaveLength(COUNT - PAGE_SIZE);
+    expect(end.observing()).toBe(false);
+  });
+
+  it('a search through summaries reads every meeting’s first', async () => {
+    observeEnd();
+    const user = userEvent.setup();
+    renderWithProviders(<MeetingsPage />, { libraryKey: unlocked });
+    await screen.findByRole('link', { name: 'Open Meeting 0' });
+    await user.type(screen.getByRole('combobox', { name: 'Search meetings' }), 'number 29');
+    expect(await screen.findByRole('link', { name: 'Open Meeting 29' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /^Open Meeting/ })).toHaveLength(1);
   });
 });
 
