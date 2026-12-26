@@ -55,9 +55,14 @@ The package has to be public on GHCR for that pull to work without a login.
 
 ## Deploying on Coolify
 
+Use Coolify's **Dockerfile** build pack, not Docker Compose. With the Dockerfile
+pack the domain is set on the application itself, which is where Coolify's
+resource cards read the URL and the favicon from; the Compose pack keeps domains
+per service, so the cards show neither.
+
 1. **New resource → Git repository**, this repository, branch `main`. Coolify
-   picks the **Docker Compose** build pack from the root `docker-compose.yml`
-   (the **Dockerfile** build pack with port `3000` works too).
+   detects the root `docker-compose.yml`; change the build pack to
+   **Dockerfile**, with port `3000`.
 2. **Domain:** the hostname your tunnel or DNS serves. Behind a tunnel that
    terminates TLS (Cloudflare Tunnel and the like), enter it with `http`:
    the tunnel reaches Coolify's proxy over plain HTTP, and an `https` domain
